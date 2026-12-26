@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.TDOTRuralIMS" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tdot_navy</item>
+        <item name="android:windowSplashScreenBackground">@color/tdot_navy</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/tdot_navy</item>
+        <item name="android:statusBarColor">@color/tdot_navy</item>
+        <item name="android:navigationBarColor">@color/tdot_slate</item>
+    </style>
+</resources>
