@@ -11,6 +11,8 @@ import com.tdot.incidentassist.data.LocationHelper
 import com.tdot.incidentassist.data.MileMarkerLookupResult
 import com.tdot.incidentassist.data.RegionAssignment
 import com.tdot.incidentassist.data.RegionAssignmentStore
+import com.tdot.incidentassist.data.RoutePlan
+import com.tdot.incidentassist.data.RoutingClient
 import com.tdot.incidentassist.data.SmartWayEvent
 import com.tdot.incidentassist.data.StopLogEntity
 import com.tdot.incidentassist.data.TdotApiClient
@@ -109,6 +111,10 @@ data class IncidentUiState(
     // Assigned region/route filter
     val regionAssignment: RegionAssignment = RegionAssignment(),
     val filterToMyArea: Boolean = false,
+
+    // In-app routing (Option 1: OSRM; swappable for Mapbox SDK later)
+    val activeRoute: RoutePlan? = null,
+    val isRouting: Boolean = false,
 
     // Feedback toast/status
     val statusMessage: String? = null
@@ -219,6 +225,7 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
     private val customOptionsStore = CustomOptionsStore(application)
     private val regionStore = RegionAssignmentStore(application)
     private val api = TdotApiClient()
+    private val routingClient = RoutingClient()
 
     private val initialRegion = regionStore.load()
     private val _uiState = MutableStateFlow(
@@ -598,6 +605,59 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
     fun toggleSmartWayLayer() = _uiState.update { it.copy(showSmartWayLayer = !it.showSmartWayLayer) }
     fun toggleWazeLayer() = _uiState.update { it.copy(showWazeLayer = !it.showWazeLayer) }
     fun toggleFilterToMyArea() = _uiState.update { it.copy(filterToMyArea = !it.filterToMyArea) }
+
+    fun startInAppRoute(
+        destLat: Double,
+        destLon: Double,
+        destinationLabel: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRouting = true, statusMessage = "Calculating in-app route…") }
+            val state = _uiState.value
+            val gpsLoc = try {
+                LocationHelper.getCurrentLocation(getApplication()).getOrNull()
+            } catch (_: SecurityException) {
+                null
+            } catch (_: Exception) {
+                null
+            }
+            val originLat = gpsLoc?.latitude ?: state.currentLat ?: state.regionAssignment.region?.centerLat
+            val originLon = gpsLoc?.longitude ?: state.currentLon ?: state.regionAssignment.region?.centerLon
+            if (originLat == null || originLon == null) {
+                _uiState.update {
+                    it.copy(
+                        isRouting = false,
+                        statusMessage = "Location unavailable — enable GPS to route in-app"
+                    )
+                }
+                return@launch
+            }
+            routingClient.fetchRoute(
+                originLat = originLat,
+                originLon = originLon,
+                destLat = destLat,
+                destLon = destLon,
+                destinationLabel = destinationLabel
+            ).onSuccess { plan ->
+                _uiState.update {
+                    it.copy(
+                        isRouting = false,
+                        activeRoute = plan,
+                        statusMessage = "Route ready: ${plan.formattedDuration} (${plan.formattedDistance})"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isRouting = false,
+                        statusMessage = "Route failed: ${err.message ?: "check internet"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearInAppRoute() = _uiState.update { it.copy(activeRoute = null, isRouting = false) }
 
     fun setRegionAssignment(regionNumber: Int, routeLabel: String) {
         val updated = RegionAssignment(regionNumber = regionNumber, routeLabel = routeLabel.trim())

@@ -427,7 +427,8 @@ fun PatrolDashboardScreen(
                     .clip(RoundedCornerShape(12.dp))
                     .clipToBounds()
             ) {
-                AndroidView(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AndroidView(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(12.dp))
@@ -629,9 +630,103 @@ fun PatrolDashboardScreen(
                                 map.controller.animateTo(truckPt)
                             }
                         }
+
+                        // Active in-app route polyline + destination pin
+                        val activeRoute = state.activeRoute
+                        if (activeRoute != null && activeRoute.points.isNotEmpty()) {
+                            val routeGeoPoints = activeRoute.points.map { GeoPoint(it.latitude, it.longitude) }
+                            map.overlays.add(
+                                Polyline(map).apply {
+                                    setPoints(routeGeoPoints)
+                                    outlinePaint.color = AndroidColor.parseColor("#0B1F3A")
+                                    outlinePaint.strokeWidth = 18f
+                                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                                }
+                            )
+                            map.overlays.add(
+                                Polyline(map).apply {
+                                    setPoints(routeGeoPoints)
+                                    outlinePaint.color = AndroidColor.parseColor("#38BDF8")
+                                    outlinePaint.strokeWidth = 10f
+                                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                                }
+                            )
+                            map.overlays.add(
+                                Marker(map).apply {
+                                    position = GeoPoint(activeRoute.destLat, activeRoute.destLon)
+                                    title = activeRoute.destinationLabel
+                                    snippet = "${activeRoute.formattedDuration} • ${activeRoute.formattedDistance}"
+                                    icon = createPatrolPinDrawable(
+                                        context,
+                                        "D",
+                                        AndroidColor.parseColor("#0284C7"),
+                                        AndroidColor.WHITE
+                                    )
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                }
+                            )
+                        }
                         map.invalidate()
                     }
                 )
+
+                val routeOverlay = state.activeRoute
+                if (routeOverlay != null) {
+                    Surface(
+                        color = TdotNavy.copy(alpha = 0.94f),
+                        border = BorderStroke(1.5.dp, TdotBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Navigation,
+                                contentDescription = null,
+                                tint = TdotBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = routeOverlay.nextStep?.instruction ?: routeOverlay.destinationLabel,
+                                    color = TdotText,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${routeOverlay.formattedDuration} • ${routeOverlay.formattedDistance} • ${routeOverlay.destinationLabel}",
+                                    color = TdotAmber,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { vm.clearInAppRoute() },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear route",
+                                    tint = TdotTextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                }
             }
         }
 

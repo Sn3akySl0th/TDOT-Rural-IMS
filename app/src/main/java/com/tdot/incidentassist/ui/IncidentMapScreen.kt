@@ -111,6 +111,7 @@ import com.tdot.incidentassist.ui.theme.TdotTextMuted
 import org.osmdroid.tileprovider.MapTileProviderBasic
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
@@ -735,7 +736,42 @@ fun IncidentMapScreen(
                             }
                         }
 
-                        // Only move the camera when the target/region actually changes (never fight user zoom/pan)
+                        // Plot active in-app OSRM route (road-following polyline + destination pin)
+                        val activeRoute = state.activeRoute
+                        if (activeRoute != null && activeRoute.points.isNotEmpty()) {
+                            val routeGeoPoints = activeRoute.points.map { GeoPoint(it.latitude, it.longitude) }
+                            map.overlays.add(
+                                Polyline(map).apply {
+                                    setPoints(routeGeoPoints)
+                                    outlinePaint.color = AndroidColor.parseColor("#0B1F3A")
+                                    outlinePaint.strokeWidth = 18f
+                                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                                }
+                            )
+                            map.overlays.add(
+                                Polyline(map).apply {
+                                    setPoints(routeGeoPoints)
+                                    outlinePaint.color = AndroidColor.parseColor("#38BDF8")
+                                    outlinePaint.strokeWidth = 10f
+                                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                                }
+                            )
+                            map.overlays.add(
+                                Marker(map).apply {
+                                    position = GeoPoint(activeRoute.destLat, activeRoute.destLon)
+                                    title = activeRoute.destinationLabel
+                                    snippet = "${activeRoute.formattedDuration} • ${activeRoute.formattedDistance}"
+                                    icon = createNumberedPinDrawable(
+                                        context, "D", AndroidColor.parseColor("#0284C7"), AndroidColor.WHITE
+                                    )
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                }
+                            )
+                        }
+
+                        // Only move the camera when the target/region/route actually changes (never fight user zoom/pan)
                         val target = focusPoint ?: (state.navLookupResult as? MileMarkerLookupResult.Found)?.let {
                             GeoPoint(it.latitude, it.longitude)
                         }
@@ -744,14 +780,29 @@ fun IncidentMapScreen(
                         } else {
                             "region:all"
                         }
-                        val cameraKey = if (target != null) {
-                            "target:${target.latitude},${target.longitude}"
-                        } else {
-                            regionKey
+                        val cameraKey = when {
+                            activeRoute != null && activeRoute.points.size >= 2 ->
+                                "route:${activeRoute.destLat},${activeRoute.destLon},${activeRoute.points.size}"
+                            target != null ->
+                                "target:${target.latitude},${target.longitude}"
+                            else ->
+                                regionKey
                         }
                         if (cameraKey != lastCameraKey) {
                             lastCameraKey = cameraKey
-                            if (target != null) {
+                            if (activeRoute != null && activeRoute.points.size >= 2) {
+                                val minLat = activeRoute.points.minOf { it.latitude }
+                                val maxLat = activeRoute.points.maxOf { it.latitude }
+                                val minLon = activeRoute.points.minOf { it.longitude }
+                                val maxLon = activeRoute.points.maxOf { it.longitude }
+                                val padLat = ((maxLat - minLat) * 0.18).coerceAtLeast(0.01)
+                                val padLon = ((maxLon - minLon) * 0.18).coerceAtLeast(0.01)
+                                map.zoomToBoundingBox(
+                                    BoundingBox(maxLat + padLat, maxLon + padLon, minLat - padLat, minLon - padLon),
+                                    true,
+                                    48
+                                )
+                            } else if (target != null) {
                                 map.controller.setZoom(13.5)
                                 map.controller.animateTo(target)
                             } else if (state.filterToMyArea && state.regionAssignment.region != null) {
@@ -767,22 +818,78 @@ fun IncidentMapScreen(
                     }
                 )
 
-                // Floating top-left MM pill
-                val pillTitle = when {
-                    state.navLookupResult is MileMarkerLookupResult.Found ->
-                        "${(state.navLookupResult as MileMarkerLookupResult.Found).routeName}"
-                    state.mileMarker.isNotBlank() -> state.route
-                    else -> state.regionAssignment.shortBadge
-                }
-                val pillValue = when {
-                    state.navLookupResult is MileMarkerLookupResult.Found ->
-                        "MM ${(state.navLookupResult as MileMarkerLookupResult.Found).mileMarker}"
-                    state.mileMarker.isNotBlank() -> "MM ${state.mileMarker}"
-                    else -> if (useSatellite) "Satellite" else "Street"
-                }
-                Surface(
-                    color = TdotNavy.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, TdotAmber),
+                // Active in-app route banner (next turn + ETA + distance + clear)
+                val activeRouteOverlay = state.activeRoute
+                if (activeRouteOverlay != null) {
+                    Surface(
+                        color = TdotNavy.copy(alpha = 0.94f),
+                        border = BorderStroke(1.5.dp, TdotBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Navigation,
+                                contentDescription = null,
+                                tint = TdotBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeRouteOverlay.nextStep?.instruction
+                                        ?: activeRouteOverlay.destinationLabel,
+                                    color = TdotText,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${activeRouteOverlay.formattedDuration} • ${activeRouteOverlay.formattedDistance} • ${activeRouteOverlay.destinationLabel}",
+                                    color = TdotAmber,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { vm.clearInAppRoute() },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear route",
+                                    tint = TdotTextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Floating top-left MM pill
+                    val pillTitle = when {
+                        state.navLookupResult is MileMarkerLookupResult.Found ->
+                            "${(state.navLookupResult as MileMarkerLookupResult.Found).routeName}"
+                        state.mileMarker.isNotBlank() -> state.route
+                        else -> state.regionAssignment.shortBadge
+                    }
+                    val pillValue = when {
+                        state.navLookupResult is MileMarkerLookupResult.Found ->
+                            "MM ${(state.navLookupResult as MileMarkerLookupResult.Found).mileMarker}"
+                        state.mileMarker.isNotBlank() -> "MM ${state.mileMarker}"
+                        else -> if (useSatellite) "Satellite" else "Street"
+                    }
+                    Surface(
+                        color = TdotNavy.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, TdotAmber),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                 ) {
@@ -790,6 +897,7 @@ fun IncidentMapScreen(
                         Text(pillTitle, color = TdotTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         Text(pillValue, color = TdotAmber, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     }
+                }
                 }
 
                 // Floating right-side Zoom +/- and Reset North buttons (glove-friendly)
@@ -908,6 +1016,14 @@ fun IncidentMapScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             NavButtonsRow(
+                                onInApp = {
+                                    vm.startInAppRoute(
+                                        destLat = res.latitude,
+                                        destLon = res.longitude,
+                                        destinationLabel = "${res.routeName} MM ${res.mileMarker}"
+                                    )
+                                },
+                                isRouting = state.isRouting,
                                 onMaps = { launchGoogleMapsNavigation(context, res.latitude, res.longitude) },
                                 onWaze = { launchWazeNavigation(context, res.latitude, res.longitude) }
                             )
@@ -1000,6 +1116,14 @@ fun IncidentMapScreen(
 
                     if (hasCoords) {
                         NavButtonsRow(
+                            onInApp = {
+                                vm.startInAppRoute(
+                                    destLat = entry.latitude!!,
+                                    destLon = entry.longitude!!,
+                                    destinationLabel = "${entry.route} MM ${entry.mileMarker}"
+                                )
+                            },
+                            isRouting = state.isRouting,
                             onMaps = { launchGoogleMapsNavigation(context, entry.latitude!!, entry.longitude!!) },
                             onWaze = { launchWazeNavigation(context, entry.latitude!!, entry.longitude!!) }
                         )
@@ -1024,30 +1148,59 @@ fun IncidentMapScreen(
 }
 
 @Composable
-private fun NavButtonsRow(onMaps: () -> Unit, onWaze: () -> Unit) {
-    Row(
+private fun NavButtonsRow(
+    onInApp: (() -> Unit)? = null,
+    isRouting: Boolean = false,
+    onMaps: () -> Unit,
+    onWaze: () -> Unit
+) {
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Button(
-            onClick = onMaps,
-            modifier = Modifier.weight(1f).height(46.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = TdotGreen, contentColor = Color(0xFF052E16)),
-            shape = RoundedCornerShape(8.dp)
-        ) {
-            Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Google Maps", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        if (onInApp != null) {
+            Button(
+                onClick = onInApp,
+                enabled = !isRouting,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TdotAmber, contentColor = Color(0xFF0B1120)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isRouting) "Calculating Route…" else "Route In-App (Keep Map & Alerts)",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Button(
-            onClick = onWaze,
-            modifier = Modifier.weight(1f).height(46.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = TdotBlue, contentColor = Color(0xFF0B1120)),
-            shape = RoundedCornerShape(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Waze", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Button(
+                onClick = onMaps,
+                modifier = Modifier.weight(1f).height(42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TdotGreen, contentColor = Color(0xFF052E16)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Google Maps", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            Button(
+                onClick = onWaze,
+                modifier = Modifier.weight(1f).height(42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TdotBlue, contentColor = Color(0xFF0B1120)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Waze", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
         }
     }
 }
