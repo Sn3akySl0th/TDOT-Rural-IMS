@@ -311,6 +311,7 @@ fun PatrolDashboardScreen(
             override fun onLocationResult(result: LocationResult) {
                 val loc = result.lastLocation ?: return
                 currentLoc = loc
+                com.tdot.incidentassist.data.LocationHelper.recordMovingBearing(loc)
 
                 // Accumulate shift mileage while on shift (filter GPS jitter <8m and spikes >2km)
                 if (fieldStore.getShiftStartMillis() != null) {
@@ -334,10 +335,11 @@ fun PatrolDashboardScreen(
                     lastMmLookupMillis = now
                     lastMmLookupLoc = loc
                     scope.launch {
+                        com.tdot.incidentassist.data.LocationHelper.recordMovingBearing(loc)
                         apiClient.suggestFromGps(
                             latitude = loc.latitude,
                             longitude = loc.longitude,
-                            bearingDeg = if (loc.hasBearing()) loc.bearing else null
+                            bearingDeg = com.tdot.incidentassist.data.LocationHelper.effectiveBearing(loc)
                         ).onSuccess { liveMm = it }
                     }
                 }

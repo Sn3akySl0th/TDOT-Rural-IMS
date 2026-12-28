@@ -43,8 +43,8 @@ class MainCarScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle("My GPS Mile Marker")
-                    .addText("Route, MM, wind & weather alerts")
+                    .setTitle("Patrol HUD (Mile Marker)")
+                    .addText("Route, MM, speed, turnaround & weather")
                     .setBrowsable(true)
                     .setOnClickListener {
                         screenManager.push(GpsMileMarkerCarScreen(carContext))

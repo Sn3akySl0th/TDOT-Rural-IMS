@@ -379,14 +379,14 @@ private fun TdotRuralImsApp(vm: IncidentViewModel = viewModel()) {
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable { activeTab = tab }
-                                            .padding(vertical = 3.dp),
+                                            .padding(vertical = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(width = 44.dp, height = 24.dp)
-                                                .clip(RoundedCornerShape(12.dp))
+                                                .size(width = 42.dp, height = 22.dp)
+                                                .clip(RoundedCornerShape(11.dp))
                                                 .background(if (selected) TdotAmber else Color.Transparent),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -394,12 +394,13 @@ private fun TdotRuralImsApp(vm: IncidentViewModel = viewModel()) {
                                                 imageVector = tab.icon,
                                                 contentDescription = tab.label,
                                                 tint = if (selected) Color(0xFF0B1120) else TdotTextMuted,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
                                         Text(
                                             text = tab.label,
-                                            fontSize = 10.sp,
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
                                             maxLines = 1,
                                             color = if (selected) TdotAmber else TdotTextMuted,
                                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium

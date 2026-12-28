@@ -166,13 +166,19 @@ object MilepostMath {
         val dy = high.latitude - low.latitude
         val segLenSq = dx * dx + dy * dy
 
-        val rawMm = if (segLenSq > 1e-12) {
+        val rawMm: Double
+        val distToRoadMeters: Double
+        if (segLenSq > 1e-12) {
             val px = (lon - low.longitude) * cosLat
             val py = lat - low.latitude
             val t = ((px * dx + py * dy) / segLenSq).coerceIn(0.0, 1.0)
-            low.milepost + t * (high.milepost - low.milepost)
+            rawMm = low.milepost + t * (high.milepost - low.milepost)
+            val projLat = low.latitude + t * (high.latitude - low.latitude)
+            val projLon = low.longitude + t * (high.longitude - low.longitude)
+            distToRoadMeters = haversineMeters(lat, lon, projLat, projLon)
         } else {
-            p1.milepost
+            rawMm = p1.milepost
+            distToRoadMeters = first.second
         }
 
         val roundedMm = round(rawMm * 10.0) / 10.0
@@ -189,7 +195,7 @@ object MilepostMath {
             mileMarker = formatTenth(roundedMm),
             nearestPostLow = low.milepost,
             nearestPostHigh = high.milepost,
-            distanceMeters = first.second,
+            distanceMeters = distToRoadMeters,
             latitude = lat,
             longitude = lon,
             note = note

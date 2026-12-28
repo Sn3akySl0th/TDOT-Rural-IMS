@@ -461,7 +461,7 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(isFetchingGps = false, gpsError = err.message) }
                 return@launch
             }
-            val bearing = if (loc.hasBearing()) loc.bearing else null
+            val bearing = LocationHelper.effectiveBearing(loc)
             val suggestionResult = api.suggestFromGps(loc.latitude, loc.longitude, bearing)
             suggestionResult.fold(
                 onSuccess = { suggestion ->
