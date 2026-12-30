@@ -99,9 +99,18 @@ fun FieldToolsDialog(onDismiss: () -> Unit) {
     var showStartShiftDialog by remember { mutableStateOf(false) }
     var showSwitchTruckDialog by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
+    var showErgDialog by remember { mutableStateOf(false) }
+    var showVersionInfo by remember { mutableStateOf(false) }
+    val (installedVersion, installedCode) = remember(context) { readInstalledVersionLabel(context) }
 
     if (showScheduleDialog) {
         ScheduleDialog(onDismiss = { showScheduleDialog = false })
+    }
+    if (showErgDialog) {
+        ErgDialog(onDismiss = { showErgDialog = false })
+    }
+    if (showVersionInfo) {
+        VersionInfoDialog(onDismiss = { showVersionInfo = false })
     }
 
     var checkedItems by remember { mutableStateOf(store.loadCheckedItems()) }
@@ -287,7 +296,7 @@ fun FieldToolsDialog(onDismiss: () -> Unit) {
                         }
                     }
 
-                    // 1b. Live Region 1 Schedule & On-Call viewer
+                    // 1b. Live Region 1 Schedule & On-Call viewer + Offline ERG 2024
                     Button(
                         onClick = { showScheduleDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = TdotBlue, contentColor = Color(0xFF0B1120)),
@@ -295,6 +304,15 @@ fun FieldToolsDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {
                         Text("VIEW REGION 1 SCHEDULE & ON CALL", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = { showErgDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C), contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Text("ERG 2024 HAZMAT GUIDEBOOK (OFFLINE)", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                     }
 
                     // 2. Quick Dial Contacts
@@ -454,6 +472,41 @@ fun FieldToolsDialog(onDismiss: () -> Unit) {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // 5. Version Info & Changelog footer
+                    Surface(
+                        onClick = { showVersionInfo = true },
+                        color = TdotCard,
+                        border = BorderStroke(1.dp, TdotBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "TDOT Rural IMS v$installedVersion (Build $installedCode)",
+                                    color = TdotText,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = "Tap to view version info & full changelog",
+                                    color = TdotTextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Text(
+                                text = "History →",
+                                color = TdotAmber,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp
+                            )
                         }
                     }
 

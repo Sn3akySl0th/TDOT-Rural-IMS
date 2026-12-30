@@ -22,14 +22,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +58,11 @@ fun Stage2SceneScreen(
     vm: IncidentViewModel,
     onAdvanceToStage3: () -> Unit
 ) {
+    var showErgDialog by remember { mutableStateOf(false) }
+    if (showErgDialog) {
+        ErgDialog(onDismiss = { showErgDialog = false })
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -64,6 +75,22 @@ fun Stage2SceneScreen(
             color = TdotTextMuted,
             fontSize = 14.sp
         )
+
+        OutlinedButton(
+            onClick = { showErgDialog = true },
+            border = BorderStroke(1.5.dp, Color(0xFFEA580C)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
+        ) {
+            Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEA580C))
+            Spacer(Modifier.height(0.dp))
+            Text(
+                "  ERG 2024 Hazmat Guide (UN/NA Placard Lookup)",
+                color = Color(0xFFFB923C),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.sp
+            )
+        }
 
         SceneFieldsContent(state = state, vm = vm)
 

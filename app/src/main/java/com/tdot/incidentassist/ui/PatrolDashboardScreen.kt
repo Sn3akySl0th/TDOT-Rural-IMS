@@ -209,9 +209,13 @@ fun PatrolDashboardScreen(
     var weatherChecked by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
     var showFieldTools by remember { mutableStateOf(false) }
+    var showErgDialog by remember { mutableStateOf(false) }
 
     if (showFieldTools) {
         FieldToolsDialog(onDismiss = { showFieldTools = false })
+    }
+    if (showErgDialog) {
+        ErgDialog(onDismiss = { showErgDialog = false })
     }
 
     var followMe by remember { mutableStateOf(true) }
@@ -784,6 +788,19 @@ fun PatrolDashboardScreen(
                             Icons.Default.Build,
                             contentDescription = "Open Field Tools & Schedule",
                             tint = TdotBlue
+                        )
+                    }
+                    Surface(
+                        onClick = { showErgDialog = true },
+                        color = Color(0xFFEA580C),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "ERG",
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                     IconButton(onClick = vm::refreshSmartWayEvents) {

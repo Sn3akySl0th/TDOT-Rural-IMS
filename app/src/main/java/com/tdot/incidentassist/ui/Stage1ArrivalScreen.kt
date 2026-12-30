@@ -1,14 +1,20 @@
 package com.tdot.incidentassist.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
+import kotlin.math.max
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +49,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,20 +95,47 @@ fun Stage1ArrivalScreen(
         }
     }
 
-    // In-memory camera preview launcher — photo is NEVER saved to disk!
+    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Full-resolution camera capture into app cache — analyzed at crisp resolution for plates/badges,
+    // then immediately deleted from disk in finally {}.
     val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            vm.analyzeVehiclePhoto(bitmap)
+        ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val path = pendingPhotoPath
+        pendingPhotoPath = null
+        if (path != null) {
+            val file = File(path)
+            try {
+                if (success && file.exists()) {
+                    val bmp = decodeScaledBitmapFromFile(file, maxDimension = 1920)
+                    if (bmp != null) {
+                        vm.analyzeVehiclePhoto(bmp)
+                    }
+                }
+            } finally {
+                runCatching { file.delete() }
+            }
         }
+    }
+
+    fun launchFullResCamera() {
+        val snapDir = File(context.cacheDir, "snap").apply { mkdirs() }
+        val file = File(snapDir, "snap_rear_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        pendingPhotoPath = file.absolutePath
+        cameraLauncher.launch(uri)
     }
 
     val cameraPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            cameraLauncher.launch(null)
+            launchFullResCamera()
         }
     }
 
@@ -108,17 +145,10 @@ fun Stage1ArrivalScreen(
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val src = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
-                        decoder.isMutableRequired = true
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                val bmp = decodeScaledBitmapFromUri(context, uri, maxDimension = 1920)
+                if (bmp != null) {
+                    vm.analyzeVehiclePhoto(bmp)
                 }
-                vm.analyzeVehiclePhoto(bmp)
             }
         }
     }
@@ -227,7 +257,7 @@ fun Stage1ArrivalScreen(
                     val hasCam = ContextCompat.checkSelfPermission(
                         context, Manifest.permission.CAMERA
                     ) == PackageManager.PERMISSION_GRANTED
-                    if (hasCam) cameraLauncher.launch(null)
+                    if (hasCam) launchFullResCamera()
                     else cameraPermLauncher.launch(Manifest.permission.CAMERA)
                 },
                 modifier = Modifier
@@ -549,4 +579,59 @@ fun Stage1ArrivalScreen(
 
         Spacer(Modifier.height(24.dp))
     }
+}
+
+private fun decodeScaledBitmapFromFile(file: File, maxDimension: Int): Bitmap? {
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val src = ImageDecoder.createSource(file)
+            ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                val largest = max(info.size.width, info.size.height)
+                if (largest > maxDimension) {
+                    val scale = maxDimension.toFloat() / largest.toFloat()
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+                decoder.isMutableRequired = true
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sampleSize = 1
+            while (max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > maxDimension) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }
+    }.getOrNull()
+}
+
+private fun decodeScaledBitmapFromUri(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val src = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                val largest = max(info.size.width, info.size.height)
+                if (largest > maxDimension) {
+                    val scale = maxDimension.toFloat() / largest.toFloat()
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+                decoder.isMutableRequired = true
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+    }.getOrNull()
 }
