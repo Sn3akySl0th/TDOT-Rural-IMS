@@ -12,9 +12,9 @@ import androidx.car.app.model.Template
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.tdot.incidentassist.data.AppDatabase
-import com.tdot.incidentassist.data.StopLogEntity
-import com.tdot.incidentassist.ui.hoursSince
-import com.tdot.incidentassist.ui.isTaggedAbandoned
+import com.tdot.incidentassist.data.TaggedVehicleEntity
+import com.tdot.incidentassist.ui.formatTaggedCountdown
+import com.tdot.incidentassist.ui.taggedVehicleStatusLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 class TaggedVehiclesCarScreen(carContext: CarContext) : Screen(carContext) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var isLoading = true
-    private var tagged: List<StopLogEntity> = emptyList()
+    private var tagged: List<TaggedVehicleEntity> = emptyList()
     private var startedOnce = false
 
     init {
@@ -51,11 +51,9 @@ class TaggedVehiclesCarScreen(carContext: CarContext) : Screen(carContext) {
             tagged = withContext(Dispatchers.IO) {
                 try {
                     AppDatabase.getInstance(carContext)
-                        .stopLogDao()
-                        .observeAll()
+                        .taggedVehicleDao()
+                        .observeActive()
                         .first()
-                        .filter { isTaggedAbandoned(it) }
-                        .sortedBy { it.createdAtMillis }
                 } catch (_: Exception) {
                     emptyList()
                 }
@@ -91,36 +89,78 @@ class TaggedVehiclesCarScreen(carContext: CarContext) : Screen(carContext) {
             )
             .build()
 
+        val now = System.currentTimeMillis()
         val listBuilder = ItemList.Builder()
         if (tagged.isEmpty()) {
-            listBuilder.setNoItemsMessage("No tagged abandoned vehicles on file.")
+            listBuilder.setNoItemsMessage("No active tagged vehicles on file.")
         } else {
             tagged.take(maxItems()).forEach { entry ->
-                val hrs = hoursSince(entry.createdAtMillis)
-                val overdue = hrs >= 48
-                val status = if (overdue) "OVERDUE TOW (${hrs}h)" else "Tagged ${hrs}h (${48 - hrs}h left)"
+                val status = taggedVehicleStatusLabel(entry, now)
+                val countdown = formatTaggedCountdown(entry, now)
                 val title = "$status • ${entry.route.ifBlank { "Route" }} MM ${entry.mileMarker.ifBlank { "?" }}"
                     .take(60)
                 val vehicle = listOf(entry.vehicleColor, entry.vehicleMake, entry.vehicleModel, entry.plateNumber)
                     .filter { it.isNotBlank() }
                     .joinToString(" • ")
                     .ifBlank { "Abandoned vehicle" }
-                    .take(80)
+                val subline = "$vehicle ($countdown)".take(80)
 
                 listBuilder.addItem(
                     Row.Builder()
                         .setTitle(title)
-                        .addText(vehicle)
+                        .addText(subline)
                         .setBrowsable(true)
                         .setOnClickListener {
                             screenManager.push(
                                 IncidentDetailCarScreen(
                                     carContext = carContext,
-                                    title = if (overdue) "OVERDUE TOW" else "Tagged Vehicle",
-                                    primaryLine = "$status • ${entry.route} ${entry.direction} MM ${entry.mileMarker}".take(80),
+                                    title = status,
+                                    primaryLine = "$countdown • ${entry.route} ${entry.direction} MM ${entry.mileMarker}".take(80),
                                     secondaryLine = vehicle,
                                     latitude = entry.latitude,
-                                    longitude = entry.longitude
+                                    longitude = entry.longitude,
+                                    onMarkStillHere = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                AppDatabase.getInstance(carContext)
+                                                    .taggedVehicleDao()
+                                                    .update(
+                                                        entry.copy(
+                                                            lastCheckedAtMillis = System.currentTimeMillis(),
+                                                            recheckCount = entry.recheckCount + 1
+                                                        )
+                                                    )
+                                            }
+                                            androidx.car.app.CarToast.makeText(
+                                                carContext,
+                                                "Recheck logged",
+                                                androidx.car.app.CarToast.LENGTH_SHORT
+                                            ).show()
+                                            loadTagged()
+                                            screenManager.pop()
+                                        }
+                                    },
+                                    onMarkGone = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                AppDatabase.getInstance(carContext)
+                                                    .taggedVehicleDao()
+                                                    .update(
+                                                        entry.copy(
+                                                            status = TaggedVehicleEntity.STATUS_REMOVED,
+                                                            closedAtMillis = System.currentTimeMillis()
+                                                        )
+                                                    )
+                                            }
+                                            androidx.car.app.CarToast.makeText(
+                                                carContext,
+                                                "Marked Gone",
+                                                androidx.car.app.CarToast.LENGTH_SHORT
+                                            ).show()
+                                            loadTagged()
+                                            screenManager.pop()
+                                        }
+                                    }
                                 )
                             )
                         }
@@ -129,7 +169,10 @@ class TaggedVehiclesCarScreen(carContext: CarContext) : Screen(carContext) {
             }
         }
 
-        val overdueCount = tagged.count { hoursSince(it.createdAtMillis) >= 48 }
+        val overdueCount = tagged.count {
+            it.status == TaggedVehicleEntity.STATUS_TAGGED &&
+                (now - it.taggedAtMillis) >= TaggedVehicleEntity.TOW_LIMIT_HOURS * 3_600_000L
+        }
         val headerTitle = if (overdueCount > 0) "Tagged ($overdueCount Overdue!)" else "Tagged (${tagged.size})"
         return ListTemplate.Builder()
             .setTitle(headerTitle)

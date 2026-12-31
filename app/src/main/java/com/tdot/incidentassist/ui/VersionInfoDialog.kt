@@ -49,6 +49,117 @@ data class AppReleaseNote(
 object AppChangelog {
     val releases: List<AppReleaseNote> = listOf(
         AppReleaseNote(
+            version = "0.0.13",
+            build = 13,
+            date = "Dec 30, 2026",
+            headline = "One-Tap Tagged Vehicle Updates",
+            items = listOf(
+                "Map: tap any active tagged vehicle pin (T / T!) to mark it Still Here or Gone right from the map",
+                "Patrol: automatic Tagged Ahead banner when within 0.5 miles of an active tagged vehicle with Still Here, Gone, and Dismiss",
+                "Android Auto: added Still Here and Gone quick actions on the Tagged Vehicle detail screen (with Navigate in the top bar)"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.12",
+            build = 12,
+            date = "Dec 30, 2026",
+            headline = "7 Home-Screen Widgets for Field Ops",
+            items = listOf(
+                "Added Active Stop & Timer widget (live status, elapsed timer, copy script, clear scene)",
+                "Added Quick Field Launch widget (one-tap Arrival, Snap Tag, SmartWay Map, and ERG 2024)",
+                "Added TDOT SmartWay Alerts widget (top 3 regional incidents & closures with navigation)",
+                "Added Nearest Mile Marker widget (GPS lookup with one-tap location copy)",
+                "Added Shift Summary widget (today's stop count, scene time, active tagged vehicles, schedule)",
+                "Added Nearest Turnaround widget (closest saved median turnaround with Maps & Waze nav)",
+                "Added Weekly Schedule widget (Sun–Sat Region 1 shift schedule)"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.11",
+            build = 11,
+            date = "Dec 30, 2026",
+            headline = "Narrow-Phone & RedMagic Layout Polish",
+            items = listOf(
+                "Tightened Patrol top toolbar (compact icon buttons, single-line pills, horizontal scroll safety net) so ERG badge and Refresh button fit cleanly on narrow phones (360-374dp incl. RedMagic)",
+                "Prevented Log header text from crowding the Field Tools button on narrow screens"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.10",
+            build = 10,
+            date = "Dec 30, 2026",
+            headline = "Landscape, ERG Table 3 & Contrast Fixes",
+            items = listOf(
+                "Fixed unreadable snackbar notifications with high-contrast dark navy/amber styling and Material 3 typography inheritance",
+                "Added Table 3 (Large Spills for 6 common TIH gases, incl. Chlorine UN 1017) on chemical cards, quick charts, and PDF viewer top bar",
+                "Fixed screen rotation resetting open dialogs & ERG PDF tables by unifying layout composition identity and using rememberSaveable",
+                "Auto-rotated sideways ERG Table 1 & Table 3 pages upright in landscape, added a 90° manual Rotate button, and enabled full-width scrolling",
+                "Added a responsive side-by-side splash screen layout for landscape orientation"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.9",
+            build = 9,
+            date = "Dec 29, 2026",
+            headline = "End-of-Shift Report & Digital Shift Handoff",
+            items = listOf(
+                "Upgraded Shift Report with operator, truck, route, mileage, activity breakdown, average scene time, and outstanding tagged vehicles",
+                "Added Digital Shift Handoff dialog in Log with editable fuel/supplies/hazard notes and one-tap Copy or Share for the incoming operator",
+                "Streamlined Log export toolbar into Report, Handoff, and CSV actions"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.8",
+            build = 8,
+            date = "Dec 29, 2026",
+            headline = "Predictive Shift Mileage Assistant",
+            items = listOf(
+                "Saved shift starting base GPS coordinates automatically when starting a shift",
+                "Added live remaining shift mileage, estimated return-to-base distance, and usable patrol miles calculation",
+                "Added proactive color-coded head-back warning when remaining patrol margin drops below 15 mi / 5 mi"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.7",
+            build = 7,
+            date = "Dec 29, 2026",
+            headline = "Roadside Safety Mode & Check-In Timer",
+            items = listOf(
+                "Added full-screen Roadside Safety Mode with oversized gloved-hand buttons and live scene timer",
+                "Added configurable Lone Worker safety check-in timer (Off / 5 / 10 / 15 / 20 min) with audible & vibration alert and \"I'm OK\" confirmation",
+                "Added high-contrast sunlight/nighttime toggle inside Roadside Safety Mode",
+                "Added one-tap Share Exact Location (with Google Maps link), Copy Dispatch Status, ERG 2024 quick jump, and Clear Scene",
+                "Added one-tap Safety Mode launch bar across Arrival, Scene, and Closing tabs (and whenever a scene timer is running)"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.6",
+            build = 6,
+            date = "Dec 29, 2026",
+            headline = "Intelligent Tagged Vehicle Tracking",
+            items = listOf(
+                "Added dedicated tagged_vehicles Room table (v4 migration) with automatic import of legacy tagged stops",
+                "Added lifecycle statuses: Newly Tagged (<24h), Follow-Up (24-42h), Due Soon (42-48h), Overdue (48h+), Tow Requested, Removed, Closed",
+                "Added exact countdown timer (hours & minutes remaining or overdue) and recheck history counter",
+                "Added one-tap Still Here, Tow Req, Gone, Close, and Reopen actions inside the new Tagged tab on Log",
+                "Added duplicate active license plate detection when saving a tagged vehicle",
+                "Upgraded Android Auto Tagged Vehicles screen to read directly from the new tagged_vehicles table"
+            )
+        ),
+        AppReleaseNote(
+            version = "0.0.5",
+            build = 5,
+            date = "Dec 29, 2026",
+            headline = "Draft Recovery, Quick Assist & Freshness",
+            items = listOf(
+                "Added automatic incident draft saving in Room (v3 migration) with crash/restart recovery prompt",
+                "Added Resume / Discard dialog when an unfinished incident draft is detected on launch",
+                "Added Quick Assist one-tap shortcuts on Arrival (Flat tire, Out of fuel, Jump start, Debris, Disabled vehicle, Crash)",
+                "Added GPS accuracy & confidence badge (HIGH / MEDIUM / LOW) inside the GPS Suggestion card",
+                "Upgraded SmartWay & Waze feeds to refresh concurrently with per-feed freshness timestamps and cached-age warnings"
+            )
+        ),
+        AppReleaseNote(
             version = "0.0.4",
             build = 4,
             date = "Dec 29, 2026",

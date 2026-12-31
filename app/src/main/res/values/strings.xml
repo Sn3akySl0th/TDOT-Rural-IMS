@@ -1,4 +1,11 @@
 <resources>
     <string name="app_name">TDOT Rural IMS</string>
     <string name="app_full_name">TDOT Rural Incident Management System</string>
+    <string name="widget_active_stop_desc">Live active stop status, on-scene timer, copy script, and clear-scene actions.</string>
+    <string name="widget_quick_launch_desc">One-tap shortcuts for Arrival, Snap Tag, SmartWay Map, and ERG.</string>
+    <string name="widget_smartway_desc">Top 3 active TDOT SmartWay incidents and closures in your region.</string>
+    <string name="widget_mile_marker_desc">Nearest interpolated mile marker from GPS with one-tap copy.</string>
+    <string name="widget_shift_summary_desc">Today\'s stop count, total time on scene, active tagged vehicles, and schedule.</string>
+    <string name="widget_turnaround_desc">Closest saved median turnaround from GPS with Google Maps and Waze nav.</string>
+    <string name="widget_weekly_schedule_desc">Your Sun–Sat Region 1 shift schedule for the current week.</string>
 </resources>

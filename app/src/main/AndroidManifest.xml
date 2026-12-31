@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -34,6 +35,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -67,6 +69,90 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <receiver
+            android:name=".widget.ActiveStopWidgetProvider"
+            android:exported="true"
+            android:label="Active Stop &amp; Timer">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_active_stop_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.QuickLaunchWidgetProvider"
+            android:exported="true"
+            android:label="Quick Field Launch">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_launch_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SmartWayWidgetProvider"
+            android:exported="true"
+            android:label="TDOT SmartWay Alerts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_smartway_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MileMarkerWidgetProvider"
+            android:exported="true"
+            android:label="Nearest Mile Marker">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mile_marker_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ShiftSummaryWidgetProvider"
+            android:exported="true"
+            android:label="Shift Summary">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_shift_summary_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TurnaroundWidgetProvider"
+            android:exported="true"
+            android:label="Nearest Turnaround">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_turnaround_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeeklyScheduleWidgetProvider"
+            android:exported="true"
+            android:label="Weekly Schedule">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_schedule_info" />
+        </receiver>
     </application>
 
 </manifest>

@@ -21,6 +21,8 @@ class FieldToolsStore(context: Context) {
         private const val KEY_SHIFT_ROUTE = "shift_route"
         private const val KEY_START_MILEAGE = "shift_start_mileage"
         private const val KEY_GPS_MILES = "shift_gps_miles"
+        private const val KEY_BASE_LAT = "shift_base_lat"
+        private const val KEY_BASE_LON = "shift_base_lon"
         private const val KEY_CHECKLIST_DATE = "checklist_date"
         private const val KEY_CHECKLIST_ITEMS = "checklist_items"
         private const val KEY_TMC_PHONE = "tmc_phone"
@@ -66,6 +68,15 @@ class FieldToolsStore(context: Context) {
     fun getShiftRoute(): String = prefs.getString(KEY_SHIFT_ROUTE, "").orEmpty()
     fun getStartMileage(): Double? = prefs.getString(KEY_START_MILEAGE, null)?.toDoubleOrNull()
     fun getGpsMilesDriven(): Double = prefs.getString(KEY_GPS_MILES, "0.0")?.toDoubleOrNull() ?: 0.0
+    fun getShiftBaseLat(): Double? = prefs.getString(KEY_BASE_LAT, null)?.toDoubleOrNull()
+    fun getShiftBaseLon(): Double? = prefs.getString(KEY_BASE_LON, null)?.toDoubleOrNull()
+
+    fun saveShiftBaseLocation(lat: Double, lon: Double) {
+        prefs.edit()
+            .putString(KEY_BASE_LAT, lat.toString())
+            .putString(KEY_BASE_LON, lon.toString())
+            .apply()
+    }
 
     fun addGpsMiles(deltaMiles: Double): Double {
         if (deltaMiles <= 0.0) return getGpsMilesDriven()
@@ -88,6 +99,8 @@ class FieldToolsStore(context: Context) {
             .putString(KEY_SHIFT_ROUTE, shiftRoute.trim())
             .putString(KEY_START_MILEAGE, startingMileage?.let { String.format(Locale.US, "%.1f", it) } ?: "")
             .putString(KEY_GPS_MILES, "0.0")
+            .remove(KEY_BASE_LAT)
+            .remove(KEY_BASE_LON)
             .apply()
         return now
     }
@@ -100,6 +113,8 @@ class FieldToolsStore(context: Context) {
         prefs.edit()
             .remove(KEY_SHIFT_START)
             .remove(KEY_GPS_MILES)
+            .remove(KEY_BASE_LAT)
+            .remove(KEY_BASE_LON)
             .apply()
     }
 

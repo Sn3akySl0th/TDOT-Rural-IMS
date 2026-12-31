@@ -6,6 +6,7 @@ import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
@@ -19,7 +20,9 @@ class IncidentDetailCarScreen(
     private val primaryLine: String,
     private val secondaryLine: String?,
     private val latitude: Double?,
-    private val longitude: Double?
+    private val longitude: Double?,
+    private val onMarkStillHere: (() -> Unit)? = null,
+    private val onMarkGone: (() -> Unit)? = null
 ) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
@@ -42,15 +45,6 @@ class IncidentDetailCarScreen(
                     .addText(String.format(Locale.US, "%.5f, %.5f", latitude, longitude))
                     .build()
             )
-            paneBuilder.addAction(
-                Action.Builder()
-                    .setTitle("Navigate")
-                    .setBackgroundColor(CarColor.GREEN)
-                    .setOnClickListener {
-                        startCarNavigation(latitude, longitude, title)
-                    }
-                    .build()
-            )
         } else {
             paneBuilder.addRow(
                 Row.Builder()
@@ -60,9 +54,54 @@ class IncidentDetailCarScreen(
             )
         }
 
+        val hasTaggedActions = onMarkStillHere != null || onMarkGone != null
+
+        if (hasTaggedActions) {
+            if (onMarkStillHere != null) {
+                paneBuilder.addAction(
+                    Action.Builder()
+                        .setTitle("Still Here")
+                        .setOnClickListener { onMarkStillHere.invoke() }
+                        .build()
+                )
+            }
+            if (onMarkGone != null) {
+                paneBuilder.addAction(
+                    Action.Builder()
+                        .setTitle("Gone")
+                        .setBackgroundColor(CarColor.GREEN)
+                        .setOnClickListener { onMarkGone.invoke() }
+                        .build()
+                )
+            }
+        } else if (latitude != null && longitude != null) {
+            paneBuilder.addAction(
+                Action.Builder()
+                    .setTitle("Navigate")
+                    .setBackgroundColor(CarColor.GREEN)
+                    .setOnClickListener { startCarNavigation(latitude, longitude, title) }
+                    .build()
+            )
+        }
+
         return PaneTemplate.Builder(paneBuilder.build())
             .setTitle(title.take(60))
             .setHeaderAction(Action.BACK)
+            .apply {
+                if (hasTaggedActions && latitude != null && longitude != null) {
+                    @Suppress("DEPRECATION")
+                    setActionStrip(
+                        ActionStrip.Builder()
+                            .addAction(
+                                Action.Builder()
+                                    .setTitle("Navigate")
+                                    .setOnClickListener { startCarNavigation(latitude, longitude, title) }
+                                    .build()
+                            )
+                            .build()
+                    )
+                }
+            }
             .build()
     }
 

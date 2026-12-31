@@ -68,9 +68,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +95,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tdot.incidentassist.data.MileMarkerLookupResult
 import com.tdot.incidentassist.data.MilepostRecord
 import com.tdot.incidentassist.data.StopLogEntity
+import com.tdot.incidentassist.data.TaggedVehicleEntity
 import com.tdot.incidentassist.data.TdotApiClient
 import com.tdot.incidentassist.data.TdotRegions
 import com.tdot.incidentassist.data.TurnaroundStore
@@ -179,6 +182,9 @@ fun IncidentMapScreen(
     var showHelpInfo by remember { mutableStateOf(false) }
     var showRegionPicker by remember { mutableStateOf(false) }
     var showTaggedLayer by remember { mutableStateOf(true) }
+    var selectedTaggedPin by remember { mutableStateOf<TaggedVehicleEntity?>(null) }
+    val allTagged by vm.taggedVehicles.collectAsState()
+    val activeTagged = remember(allTagged) { allTagged.filter { it.isActive } }
     var showTurnaroundsLayer by remember { mutableStateOf(true) }
     var useSatellite by remember { mutableStateOf(false) }
     var showMilepostsLayer by remember { mutableStateOf(true) }
@@ -302,7 +308,71 @@ fun IncidentMapScreen(
 
     val visibleSmartWay = state.filteredSmartWayEvents
     val visibleWaze = state.filteredWazeAlerts
-    val taggedCount = logs.count { isTaggedAbandoned(it) }
+    val taggedCount = activeTagged.size
+
+    selectedTaggedPin?.let { tv ->
+        val nowMs = System.currentTimeMillis()
+        val statusLabel = taggedVehicleStatusLabel(tv, nowMs)
+        val countdown = formatTaggedCountdown(tv, nowMs)
+        val vehicleLine = listOf(tv.vehicleColor, tv.vehicleMake, tv.vehicleModel)
+            .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Abandoned vehicle" }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { selectedTaggedPin = null },
+            containerColor = TdotNavy,
+            title = {
+                Text(
+                    text = "$statusLabel • ${tv.route} ${tv.direction} MM ${tv.mileMarker.ifBlank { "?" }}",
+                    color = TdotAmber,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(vehicleLine, color = TdotText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    if (tv.plateNumber.isNotBlank()) {
+                        Text("Plate: ${tv.plateNumber}", color = TdotText, fontSize = 13.sp)
+                    }
+                    Text(countdown, color = TdotAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (tv.recheckCount > 0) {
+                        Text("Rechecks logged: ${tv.recheckCount}", color = TdotTextMuted, fontSize = 12.sp)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                vm.markTaggedStillPresent(tv)
+                                selectedTaggedPin = null
+                            },
+                            border = BorderStroke(1.dp, TdotAmber),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Still Here", color = TdotAmber, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = {
+                                vm.markTaggedRemoved(tv)
+                                selectedTaggedPin = null
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = TdotGreen, contentColor = Color(0xFF052E16)),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Gone", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTaggedPin = null }) {
+                    Text("Close", color = TdotTextMuted)
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -454,6 +524,45 @@ fun IncidentMapScreen(
                     ) {
                         Text("Set Route", color = TdotText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
+
+                // Per-feed freshness status strip
+                val nowMs = System.currentTimeMillis()
+                fun formatFeedAge(lastOkMs: Long?, error: String?): Pair<String, Color> {
+                    if (lastOkMs == null) {
+                        return if (error != null) "offline" to TdotRed else "not loaded" to TdotTextMuted
+                    }
+                    val ageMin = ((nowMs - lastOkMs) / 60_000L).coerceAtLeast(0L)
+                    val ageLabel = when {
+                        ageMin == 0L -> "just now"
+                        ageMin < 60L -> "${ageMin}m ago"
+                        else -> "${ageMin / 60L}h ${ageMin % 60L}m ago"
+                    }
+                    return when {
+                        error != null -> "cached ($ageLabel)" to TdotRed
+                        ageMin >= 15L -> ageLabel to TdotAmber
+                        else -> ageLabel to TdotGreen
+                    }
+                }
+                val (swLabel, swColor) = formatFeedAge(state.smartWayLastSuccessMillis, state.smartWayLastError)
+                val (wzLabel, wzColor) = formatFeedAge(state.wazeLastSuccessMillis, state.wazeLastError)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "● SmartWay: $swLabel",
+                        color = swColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "● Waze: $wzLabel",
+                        color = wzColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -640,33 +749,45 @@ fun IncidentMapScreen(
                             }
                         }
 
-                        // Plot saved log stops (distinct purple/red pins for tagged abandoned vehicles)
+                        // Plot active tagged abandoned vehicles from dedicated table (tap pin to update!)
+                        if (showTaggedLayer) {
+                            val nowPinMs = System.currentTimeMillis()
+                            activeTagged.forEach { tv ->
+                                if (tv.latitude != null && tv.longitude != null) {
+                                    val hrs = ((nowPinMs - tv.taggedAtMillis) / 3_600_000L).coerceAtLeast(0L)
+                                    val overdue = tv.status == TaggedVehicleEntity.STATUS_TAGGED && hrs >= 48
+                                    val pinLabel = if (overdue) "T!" else "T"
+                                    val pinBg = if (overdue) AndroidColor.parseColor("#DC2626") else AndroidColor.parseColor("#9333EA")
+                                    val m = Marker(map).apply {
+                                        position = GeoPoint(tv.latitude, tv.longitude)
+                                        title = "${taggedVehicleStatusLabel(tv, nowPinMs)} • ${tv.route} ${tv.direction} MM ${tv.mileMarker}"
+                                        snippet = formatTaggedCountdown(tv, nowPinMs)
+                                        icon = createNumberedPinDrawable(context, pinLabel, pinBg, AndroidColor.WHITE)
+                                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                        setOnMarkerClickListener { _, _ ->
+                                            selectedTaggedPin = tv
+                                            true
+                                        }
+                                    }
+                                    map.overlays.add(m)
+                                }
+                            }
+                        }
+
+                        // Plot non-tagged saved log stops
                         logs.forEachIndexed { idx, entry ->
                             if (entry.latitude != null && entry.longitude != null) {
-                                val tagged = isTaggedAbandoned(entry)
-                                if (tagged && !showTaggedLayer) return@forEachIndexed
+                                if (isTaggedAbandoned(entry)) return@forEachIndexed
                                 val num = (idx + 1).toString()
-                                val hrs = if (tagged) hoursSince(entry.createdAtMillis) else 0L
-                                val overdue = tagged && hrs >= 48
-                                val pinLabel = if (overdue) "T!" else if (tagged) "T" else num
-                                val pinBg = when {
-                                    overdue -> AndroidColor.parseColor("#DC2626") // Red overdue (>48h)
-                                    tagged -> AndroidColor.parseColor("#9333EA")  // Purple active tagged (<48h)
-                                    else -> AndroidColor.parseColor("#0B1F3A")    // Navy regular stop
-                                }
-                                val pinFg = if (tagged) AndroidColor.WHITE else AndroidColor.parseColor("#F59E0B")
-                                val titlePrefix = when {
-                                    overdue -> "OVERDUE TOW (${hrs}h) • TAGGED"
-                                    tagged -> "TAGGED (${hrs}h ago)"
-                                    else -> "#$num"
-                                }
                                 val m = Marker(map).apply {
                                     position = GeoPoint(entry.latitude, entry.longitude)
-                                    title = "$titlePrefix ${entry.route} ${entry.direction} MM ${entry.mileMarker}"
+                                    title = "#$num ${entry.route} ${entry.direction} MM ${entry.mileMarker}"
                                     snippet = listOf(entry.sceneType, entry.vehicleColor, entry.vehicleMake, entry.plateNumber)
                                         .filter { it.isNotBlank() }
                                         .joinToString(" • ")
-                                    icon = createNumberedPinDrawable(context, pinLabel, pinBg, pinFg)
+                                    icon = createNumberedPinDrawable(
+                                        context, num, AndroidColor.parseColor("#0B1F3A"), AndroidColor.parseColor("#F59E0B")
+                                    )
                                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                                 }
                                 map.overlays.add(m)

@@ -2,10 +2,12 @@ package com.tdot.incidentassist.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -30,11 +32,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -68,6 +73,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,6 +127,7 @@ fun ErgDialog(
     var viewerPageIndex by rememberSaveable { mutableIntStateOf(-1) }
     var viewerTitle by rememberSaveable { mutableStateOf("") }
     var viewerTable1Page by rememberSaveable { mutableIntStateOf(-1) }
+    var viewerTable3Page by rememberSaveable { mutableIntStateOf(-1) }
 
     // Snap Placard OCR (temporary full-res capture, deleted immediately in finally {})
     var isScanningPlacard by remember { mutableStateOf(false) }
@@ -194,6 +201,7 @@ fun ErgDialog(
                     initialPageIndex = viewerPageIndex,
                     title = viewerTitle,
                     table1PageIndex = viewerTable1Page,
+                    table3PageIndex = viewerTable3Page,
                     onBack = { viewerPageIndex = -1 },
                     onClose = onDismiss
                 )
@@ -376,6 +384,7 @@ fun ErgDialog(
                                 }
                                 items(filtered, key = { "${it.id}_${it.guide}_${it.name}" }) { entry ->
                                     val guideInfo = guides[entry.guide]
+                                    val t3Page = remember(entry.id) { ErgRepository.table3PageIndexFor(entry.id) }
                                     Surface(
                                         color = if (entry.isGreenHighlight) Color(0xFF052E16) else TdotCard,
                                         border = BorderStroke(
@@ -390,6 +399,7 @@ fun ErgDialog(
                                                 viewerPageIndex = targetPage
                                                 viewerTitle = "UN ${entry.id} • Guide ${entry.guide}${if (entry.polymerizes) "P" else ""}"
                                                 viewerTable1Page = entry.table1PageIndex
+                                                viewerTable3Page = t3Page
                                             }
                                     ) {
                                         Column(
@@ -455,27 +465,50 @@ fun ErgDialog(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            if (entry.isGreenHighlight && entry.table1PageIndex >= 0) {
+                                            if ((entry.isGreenHighlight && entry.table1PageIndex >= 0) || t3Page >= 0) {
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     modifier = Modifier.padding(top = 2.dp)
                                                 ) {
-                                                    OutlinedButton(
-                                                        onClick = {
-                                                            viewerPageIndex = entry.table1PageIndex
-                                                            viewerTitle = "Table 1 • UN ${entry.id}"
-                                                            viewerTable1Page = -1
-                                                        },
-                                                        border = BorderStroke(1.dp, TdotGreen),
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.height(34.dp)
-                                                    ) {
-                                                        Text(
-                                                            "Open Table 1 (Evacuation)",
-                                                            color = TdotGreen,
-                                                            fontWeight = FontWeight.Bold,
-                                                            fontSize = 11.sp
-                                                        )
+                                                    if (entry.isGreenHighlight && entry.table1PageIndex >= 0) {
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                viewerPageIndex = entry.table1PageIndex
+                                                                viewerTitle = "Table 1 • UN ${entry.id}"
+                                                                viewerTable1Page = -1
+                                                                viewerTable3Page = t3Page
+                                                            },
+                                                            border = BorderStroke(1.dp, TdotGreen),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            modifier = Modifier.height(34.dp)
+                                                        ) {
+                                                            Text(
+                                                                "Table 1 (Evacuation)",
+                                                                color = TdotGreen,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
+                                                    }
+                                                    if (t3Page >= 0) {
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                viewerPageIndex = t3Page
+                                                                viewerTitle = "Table 3 • UN ${entry.id}"
+                                                                viewerTable1Page = entry.table1PageIndex
+                                                                viewerTable3Page = -1
+                                                            },
+                                                            border = BorderStroke(1.dp, TdotAmber),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            modifier = Modifier.height(34.dp)
+                                                        ) {
+                                                            Text(
+                                                                "Table 3 (Large Spill)",
+                                                                color = TdotAmber,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -502,6 +535,7 @@ fun ErgDialog(
                                                 viewerPageIndex = chart.pageIndex
                                                 viewerTitle = chart.label
                                                 viewerTable1Page = -1
+                                                viewerTable3Page = -1
                                             }
                                     ) {
                                         Row(
@@ -544,6 +578,7 @@ private fun ErgPdfViewerPane(
     initialPageIndex: Int,
     title: String,
     table1PageIndex: Int,
+    table3PageIndex: Int,
     onBack: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -555,9 +590,14 @@ private fun ErgPdfViewerPane(
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
-    var scale by remember(currentPage) { mutableFloatStateOf(1f) }
-    var offsetX by remember(currentPage) { mutableFloatStateOf(0f) }
-    var offsetY by remember(currentPage) { mutableFloatStateOf(0f) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var manualRotationOffset by rememberSaveable(currentPage) { mutableIntStateOf(0) }
+    val autoRotation = if (isLandscape && isSidewaysErgTablePage(currentPage)) 90 else 0
+    val totalRotationDeg = (autoRotation + manualRotationOffset) % 360
+
+    var scale by remember(currentPage, totalRotationDeg) { mutableFloatStateOf(1f) }
+    var offsetX by remember(currentPage, totalRotationDeg) { mutableFloatStateOf(0f) }
+    var offsetY by remember(currentPage, totalRotationDeg) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         try {
@@ -579,19 +619,26 @@ private fun ErgPdfViewerPane(
         }
     }
 
-    LaunchedEffect(pdfRenderer, currentPage) {
+    LaunchedEffect(pdfRenderer, currentPage, totalRotationDeg) {
         val renderer = pdfRenderer ?: return@LaunchedEffect
         val safeIdx = currentPage.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
         val rendered = withContext(Dispatchers.IO) {
             runCatching {
                 renderer.openPage(safeIdx).use { page ->
-                    val factor = 2.4f
-                    val w = (page.width * factor).toInt().coerceAtMost(1800)
-                    val h = (page.height * factor).toInt().coerceAtMost(2400)
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(AndroidColor.WHITE)
-                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bmp
+                    val factor = 3.0f
+                    val w = (page.width * factor).toInt().coerceAtMost(2200)
+                    val h = (page.height * factor).toInt().coerceAtMost(2800)
+                    val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    rawBmp.eraseColor(AndroidColor.WHITE)
+                    page.render(rawBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    if (totalRotationDeg != 0) {
+                        val matrix = Matrix().apply { postRotate(totalRotationDeg.toFloat()) }
+                        val rotated = Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
+                        if (rotated != rawBmp) rawBmp.recycle()
+                        rotated
+                    } else {
+                        rawBmp
+                    }
                 }
             }.getOrNull()
         }
@@ -599,15 +646,18 @@ private fun ErgPdfViewerPane(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Viewer top bar
+        // Viewer top bar (compact in landscape so tables get maximum vertical room)
         Surface(color = TdotCard, border = BorderStroke(1.dp, TdotBorder)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = if (isLandscape) 2.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(if (isLandscape) 36.dp else 44.dp)
+                ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TdotAmber)
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -615,41 +665,69 @@ private fun ErgPdfViewerPane(
                         text = title,
                         color = TdotText,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
+                        fontSize = if (isLandscape) 13.sp else 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = if (pageCount > 0) "PDF p. ${currentPage + 1} / $pageCount • Pinch to zoom" else "Opening PDF…",
-                        color = TdotTextMuted,
-                        fontSize = 11.sp
-                    )
+                    if (!isLandscape) {
+                        Text(
+                            text = if (pageCount > 0) "PDF p. ${currentPage + 1} / $pageCount • Pinch to zoom" else "Opening PDF…",
+                            color = TdotTextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
                 if (table1PageIndex >= 0 && currentPage != table1PageIndex) {
                     Button(
                         onClick = { currentPage = table1PageIndex },
                         colors = ButtonDefaults.buttonColors(containerColor = ErgGreen, contentColor = Color.White),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(if (isLandscape) 30.dp else 34.dp)
                     ) {
                         Text("Table 1", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                     }
                     Spacer(Modifier.width(4.dp))
                 }
-                IconButton(onClick = onClose) {
+                if (table3PageIndex >= 0 && currentPage != table3PageIndex) {
+                    Button(
+                        onClick = { currentPage = table3PageIndex },
+                        colors = ButtonDefaults.buttonColors(containerColor = TdotAmber, contentColor = Color(0xFF0B1120)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(if (isLandscape) 30.dp else 34.dp)
+                    ) {
+                        Text("Table 3", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                IconButton(
+                    onClick = { manualRotationOffset = (manualRotationOffset + 90) % 360 },
+                    modifier = Modifier.size(if (isLandscape) 36.dp else 44.dp)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.RotateRight,
+                        contentDescription = "Rotate page 90°",
+                        tint = if (totalRotationDeg != 0) TdotAmber else TdotText
+                    )
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(if (isLandscape) 36.dp else 44.dp)
+                ) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = TdotText)
                 }
             }
         }
 
-        // Pinch-to-zoom page canvas
+        val fillWidthMode = isLandscape && totalRotationDeg % 180 != 0
+
+        // Pinch-to-zoom page canvas (in landscape rotated table mode, fill full width & scroll vertically!)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(Color(0xFF0F172A))
                 .clipToBounds()
-                .pointerInput(currentPage) {
+                .pointerInput(currentPage, totalRotationDeg) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val newScale = (scale * zoom).coerceIn(1f, 4f)
                         scale = newScale
@@ -662,11 +740,30 @@ private fun ErgPdfViewerPane(
                         }
                     }
                 },
-            contentAlignment = Alignment.Center
+            contentAlignment = if (fillWidthMode) Alignment.TopCenter else Alignment.Center
         ) {
             when {
                 loadError != null -> Text(loadError!!, color = TdotRed, fontSize = 14.sp)
                 bitmap == null -> CircularProgressIndicator(color = ErgOrange)
+                fillWidthMode -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState(), enabled = scale <= 1.05f)
+                ) {
+                    Image(
+                        bitmap = bitmap!!.asImageBitmap(),
+                        contentDescription = title,
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offsetX,
+                                translationY = offsetY
+                            )
+                    )
+                }
                 else -> Image(
                     bitmap = bitmap!!.asImageBitmap(),
                     contentDescription = title,
@@ -688,7 +785,7 @@ private fun ErgPdfViewerPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = if (isLandscape) 4.dp else 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -696,13 +793,14 @@ private fun ErgPdfViewerPane(
                     onClick = { if (currentPage > 0) currentPage-- },
                     enabled = currentPage > 0,
                     border = BorderStroke(1.dp, TdotBorder),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.height(if (isLandscape) 34.dp else 40.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = TdotText)
-                    Text("Prev", color = TdotText, fontWeight = FontWeight.Bold)
+                    Text("Prev", color = TdotText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 Text(
-                    text = if (scale > 1.05f) "Zoom ${(scale * 100).toInt()}%" else "Printed p. ${(currentPage - 1).coerceAtLeast(1)}",
+                    text = if (scale > 1.05f) "Zoom ${(scale * 100).toInt()}%" else "Printed p. ${(currentPage - 1).coerceAtLeast(1)} • PDF ${currentPage + 1}/$pageCount",
                     color = TdotAmber,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
@@ -711,14 +809,20 @@ private fun ErgPdfViewerPane(
                     onClick = { if (currentPage < pageCount - 1) currentPage++ },
                     enabled = pageCount > 0 && currentPage < pageCount - 1,
                     border = BorderStroke(1.dp, TdotBorder),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.height(if (isLandscape) 34.dp else 40.dp)
                 ) {
-                    Text("Next", color = TdotText, fontWeight = FontWeight.Bold)
+                    Text("Next", color = TdotText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TdotText)
                 }
             }
         }
     }
+}
+
+private fun isSidewaysErgTablePage(pageIndex: Int): Boolean {
+    // Official DOT ERG 2024 PDF prints Table 1 (0-based 291..334) and Table 3 (342..344) sideways.
+    return pageIndex in 291..334 || pageIndex in 342..344
 }
 
 private suspend fun scanFourDigitUnId(file: File): String? = withContext(Dispatchers.IO) {

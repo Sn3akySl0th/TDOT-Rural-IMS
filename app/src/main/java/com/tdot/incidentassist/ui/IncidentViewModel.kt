@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.tdot.incidentassist.TdotApp
 import com.tdot.incidentassist.data.CustomOptionsStore
 import com.tdot.incidentassist.data.GpsSuggestion
+import com.tdot.incidentassist.data.IncidentDraftEntity
 import com.tdot.incidentassist.data.LocationHelper
 import com.tdot.incidentassist.data.MileMarkerLookupResult
 import com.tdot.incidentassist.data.RegionAssignment
@@ -15,18 +16,26 @@ import com.tdot.incidentassist.data.RoutePlan
 import com.tdot.incidentassist.data.RoutingClient
 import com.tdot.incidentassist.data.SmartWayEvent
 import com.tdot.incidentassist.data.StopLogEntity
+import com.tdot.incidentassist.data.TaggedVehicleEntity
 import com.tdot.incidentassist.data.TdotApiClient
 import com.tdot.incidentassist.data.WazeAlert
 import com.tdot.incidentassist.domain.ReferenceData
 import com.tdot.incidentassist.domain.ScriptBuilder
 import com.tdot.incidentassist.domain.VehicleSnapAnalyzer
 import com.tdot.incidentassist.domain.VehicleSnapSuggestion
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -88,6 +97,12 @@ data class IncidentUiState(
     val isFetchingGps: Boolean = false,
     val gpsSuggestion: GpsSuggestion? = null,
     val gpsError: String? = null,
+    val gpsAccuracyFeet: Float? = null,
+    val gpsUpdatedAtMillis: Long? = null,
+
+    // Unfinished incident draft recovery
+    val pendingDraft: IncidentDraftEntity? = null,
+    val draftLastSavedMillis: Long? = null,
 
     // Snap the vehicle (on-device ML Kit, photo NEVER saved)
     val isAnalyzingSnap: Boolean = false,
@@ -105,6 +120,10 @@ data class IncidentUiState(
     val wazeAlerts: List<WazeAlert> = emptyList(),
     val isLoadingSmartWay: Boolean = false,
     val smartWayStatus: String? = null,
+    val smartWayLastSuccessMillis: Long? = null,
+    val wazeLastSuccessMillis: Long? = null,
+    val smartWayLastError: String? = null,
+    val wazeLastError: String? = null,
     val showSmartWayLayer: Boolean = true,
     val showWazeLayer: Boolean = true,
 
@@ -119,6 +138,13 @@ data class IncidentUiState(
     // Feedback toast/status
     val statusMessage: String? = null
 ) {
+    val gpsConfidenceLabel: String?
+        get() = when (val acc = gpsAccuracyFeet) {
+            null -> null
+            in 0f..50f -> "HIGH"
+            in 50f..150f -> "MEDIUM"
+            else -> "LOW"
+        }
     val effectiveColor: String
         get() = if (selectedColorOption == ReferenceData.CUSTOM_COLOR_OPTION) customColor.trim() else selectedColorOption
 
@@ -220,8 +246,11 @@ data class IncidentUiState(
         )
 }
 
+@OptIn(FlowPreview::class)
 class IncidentViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = (application as TdotApp).database.stopLogDao()
+    private val draftDao = (application as TdotApp).database.incidentDraftDao()
+    private val taggedDao = (application as TdotApp).database.taggedVehicleDao()
     private val customOptionsStore = CustomOptionsStore(application)
     private val regionStore = RegionAssignmentStore(application)
     private val api = TdotApiClient()
@@ -242,10 +271,282 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
     val stopLogs: StateFlow<List<StopLogEntity>> = dao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val taggedVehicles: StateFlow<List<TaggedVehicleEntity>> = taggedDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private var timerJob: Job? = null
+    private var isDraftRecoveryResolved = false
 
     init {
         refreshSmartWayEvents()
+        viewModelScope.launch {
+            syncLegacyTaggedStops()
+            val savedDraft = runCatching { draftDao.getActiveDraft() }.getOrNull()
+            if (savedDraft != null && hasMeaningfulDraftContent(savedDraft)) {
+                _uiState.update { it.copy(pendingDraft = savedDraft) }
+            } else {
+                isDraftRecoveryResolved = true
+            }
+            observeAndAutoSaveDraft()
+        }
+    }
+
+    private suspend fun syncLegacyTaggedStops() {
+        runCatching {
+            val allLogs = dao.observeAll().first()
+            allLogs.filter { isTaggedAbandoned(it) }.forEach { log ->
+                if (taggedDao.getByStopLogId(log.id) == null) {
+                    taggedDao.insert(
+                        TaggedVehicleEntity(
+                            stopLogId = log.id,
+                            taggedAtMillis = log.createdAtMillis,
+                            status = TaggedVehicleEntity.STATUS_TAGGED,
+                            route = log.route,
+                            direction = log.direction,
+                            mileMarker = log.mileMarker,
+                            vehicleColor = log.vehicleColor,
+                            vehicleMake = log.vehicleMake,
+                            vehicleModel = log.vehicleModel,
+                            plateState = log.plateState,
+                            plateNumber = log.plateNumber,
+                            latitude = log.latitude,
+                            longitude = log.longitude
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun markTaggedStillPresent(vehicle: TaggedVehicleEntity) {
+        viewModelScope.launch {
+            taggedDao.update(
+                vehicle.copy(
+                    lastCheckedAtMillis = System.currentTimeMillis(),
+                    recheckCount = vehicle.recheckCount + 1
+                )
+            )
+            _uiState.update { it.copy(statusMessage = "Recheck logged for ${vehicle.plateNumber.ifBlank { "vehicle #${vehicle.id}" }}") }
+        }
+    }
+
+    fun markTaggedTowRequested(vehicle: TaggedVehicleEntity) {
+        viewModelScope.launch {
+            taggedDao.update(
+                vehicle.copy(
+                    status = TaggedVehicleEntity.STATUS_TOW_REQUESTED,
+                    lastCheckedAtMillis = System.currentTimeMillis()
+                )
+            )
+            _uiState.update { it.copy(statusMessage = "Marked Tow Requested") }
+        }
+    }
+
+    fun markTaggedRemoved(vehicle: TaggedVehicleEntity) {
+        viewModelScope.launch {
+            taggedDao.update(
+                vehicle.copy(
+                    status = TaggedVehicleEntity.STATUS_REMOVED,
+                    closedAtMillis = System.currentTimeMillis()
+                )
+            )
+            _uiState.update { it.copy(statusMessage = "Vehicle marked Removed / Gone") }
+        }
+    }
+
+    fun markTaggedClosed(vehicle: TaggedVehicleEntity) {
+        viewModelScope.launch {
+            taggedDao.update(
+                vehicle.copy(
+                    status = TaggedVehicleEntity.STATUS_CLOSED,
+                    closedAtMillis = System.currentTimeMillis()
+                )
+            )
+            _uiState.update { it.copy(statusMessage = "Tagged vehicle closed") }
+        }
+    }
+
+    fun reopenTaggedVehicle(vehicle: TaggedVehicleEntity) {
+        viewModelScope.launch {
+            taggedDao.update(
+                vehicle.copy(
+                    status = TaggedVehicleEntity.STATUS_TAGGED,
+                    closedAtMillis = null
+                )
+            )
+            _uiState.update { it.copy(statusMessage = "Reopened tagged vehicle") }
+        }
+    }
+
+    fun deleteTaggedVehicle(vehicle: TaggedVehicleEntity) {
+        viewModelScope.launch {
+            taggedDao.delete(vehicle)
+            _uiState.update { it.copy(statusMessage = "Deleted tagged vehicle #${vehicle.id}") }
+        }
+    }
+
+    private fun observeAndAutoSaveDraft() {
+        viewModelScope.launch {
+            _uiState
+                .map { it.toDraftSnapshot() }
+                .distinctUntilChanged()
+                .debounce(400L)
+                .collect { draft ->
+                    if (!isDraftRecoveryResolved) return@collect
+                    if (draft == null) return@collect
+                    if (hasMeaningfulDraftContent(draft)) {
+                        val now = System.currentTimeMillis()
+                        runCatching { draftDao.upsert(draft.copy(updatedAtMillis = now)) }
+                        com.tdot.incidentassist.widget.WidgetIntents.refreshAllWidgets(getApplication())
+                        _uiState.update { it.copy(draftLastSavedMillis = now) }
+                    }
+                }
+        }
+    }
+
+    private fun hasMeaningfulDraftContent(d: IncidentDraftEntity): Boolean {
+        return d.mileMarker.isNotBlank() ||
+            d.selectedColorOption.isNotBlank() ||
+            d.customColor.isNotBlank() ||
+            d.selectedMakeOption.isNotBlank() ||
+            d.customMake.isNotBlank() ||
+            d.plateNumber.isNotBlank() ||
+            d.sceneType.isNotBlank() ||
+            d.sceneDetails.isNotBlank() ||
+            d.lanesCsv.isNotBlank() ||
+            d.servicesCsv.isNotBlank() ||
+            d.outcome.isNotBlank() ||
+            d.workDone.isNotBlank() ||
+            d.arrivalCalledAtMillis != null
+    }
+
+    private fun IncidentUiState.toDraftSnapshot(): IncidentDraftEntity? {
+        if (editingLogId != null) return null
+        return IncidentDraftEntity(
+            id = IncidentDraftEntity.SINGLE_DRAFT_ID,
+            updatedAtMillis = 0L,
+            editingLogId = null,
+            stopType = stopType.name,
+            route = route,
+            direction = direction,
+            mileMarker = mileMarker,
+            selectedColorOption = selectedColorOption,
+            customColor = customColor,
+            selectedMakeOption = selectedMakeOption,
+            customMake = customMake,
+            selectedModelOption = selectedModelOption,
+            customModel = customModel,
+            plateStateDisplay = plateStateDisplay,
+            plateNumber = plateNumber,
+            occupancy = occupancy,
+            sceneType = sceneType,
+            sceneDetails = sceneDetails,
+            lanesCsv = selectedLanes.joinToString(","),
+            servicesCsv = selectedServices.joinToString(","),
+            outcome = outcome,
+            workDone = workDone,
+            commentCardGiven = commentCardGiven,
+            dispatchTime = dispatchTime,
+            arrivalTime = arrivalTime,
+            sceneUpdateTime = sceneUpdateTime,
+            clearTime = clearTime,
+            arrivalCalledAtMillis = arrivalCalledAtMillis,
+            isTimerRunning = isTimerRunning,
+            elapsedSeconds = elapsedSeconds,
+            currentLat = currentLat,
+            currentLon = currentLon
+        )
+    }
+
+    fun resumePendingDraft() {
+        val draft = _uiState.value.pendingDraft ?: return
+        val restoredElapsed = if (draft.isTimerRunning && draft.arrivalCalledAtMillis != null) {
+            ((System.currentTimeMillis() - draft.arrivalCalledAtMillis) / 1000L).coerceAtLeast(draft.elapsedSeconds)
+        } else {
+            draft.elapsedSeconds
+        }
+        isDraftRecoveryResolved = true
+        _uiState.update { state ->
+            state.copy(
+                pendingDraft = null,
+                draftLastSavedMillis = draft.updatedAtMillis,
+                editingLogId = draft.editingLogId,
+                stopType = if (draft.stopType == StopType.DISPATCHED.name) StopType.DISPATCHED else StopType.PULLED_UP,
+                route = draft.route,
+                navRoute = draft.route,
+                direction = draft.direction,
+                mileMarker = draft.mileMarker,
+                navMileMarker = draft.mileMarker,
+                selectedColorOption = draft.selectedColorOption,
+                customColor = draft.customColor,
+                selectedMakeOption = draft.selectedMakeOption,
+                customMake = draft.customMake,
+                selectedModelOption = draft.selectedModelOption,
+                customModel = draft.customModel,
+                plateStateDisplay = draft.plateStateDisplay,
+                plateNumber = draft.plateNumber,
+                occupancy = draft.occupancy,
+                sceneType = draft.sceneType,
+                sceneDetails = draft.sceneDetails,
+                selectedLanes = draft.lanesCsv.split(",").filter { it.isNotBlank() }.toSet(),
+                selectedServices = draft.servicesCsv.split(",").filter { it.isNotBlank() }.toSet(),
+                outcome = draft.outcome,
+                workDone = draft.workDone,
+                commentCardGiven = draft.commentCardGiven,
+                dispatchTime = draft.dispatchTime,
+                arrivalTime = draft.arrivalTime,
+                sceneUpdateTime = draft.sceneUpdateTime,
+                clearTime = draft.clearTime,
+                arrivalCalledAtMillis = draft.arrivalCalledAtMillis,
+                isTimerRunning = draft.isTimerRunning,
+                elapsedSeconds = restoredElapsed,
+                currentLat = draft.currentLat,
+                currentLon = draft.currentLon,
+                statusMessage = "Resumed unfinished incident draft"
+            )
+        }
+        if (draft.isTimerRunning && draft.arrivalCalledAtMillis != null) {
+            startTicker(draft.arrivalCalledAtMillis)
+        }
+    }
+
+    fun discardPendingDraft() {
+        isDraftRecoveryResolved = true
+        viewModelScope.launch {
+            runCatching { draftDao.clear() }
+            com.tdot.incidentassist.widget.WidgetIntents.refreshAllWidgets(getApplication())
+        }
+        _uiState.update {
+            it.copy(
+                pendingDraft = null,
+                draftLastSavedMillis = null,
+                statusMessage = "Discarded unfinished draft"
+            )
+        }
+    }
+
+    fun applyQuickAssist(
+        sceneLabel: String,
+        defaultServices: Set<String> = emptySet(),
+        defaultOutcome: String? = null,
+        defaultWorkDone: String? = null
+    ) {
+        val now = System.currentTimeMillis()
+        val formatted = formatNow()
+        val shouldStartTimer = !_uiState.value.isTimerRunning && _uiState.value.arrivalCalledAtMillis == null
+        _uiState.update { state ->
+            state.copy(
+                sceneType = sceneLabel,
+                selectedServices = if (defaultServices.isNotEmpty()) defaultServices else state.selectedServices,
+                outcome = defaultOutcome ?: state.outcome,
+                workDone = defaultWorkDone ?: state.workDone,
+                arrivalCalledAtMillis = state.arrivalCalledAtMillis ?: now,
+                arrivalTime = state.arrivalTime.ifBlank { formatted },
+                isTimerRunning = if (shouldStartTimer) true else state.isTimerRunning,
+                statusMessage = "Quick Assist: $sceneLabel selected"
+            )
+        }
+        if (shouldStartTimer) startTicker(now)
     }
 
     fun saveCustomColorOption() {
@@ -461,6 +762,8 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(isFetchingGps = false, gpsError = err.message) }
                 return@launch
             }
+            val accFeet = if (loc.hasAccuracy()) loc.accuracy * 3.28084f else null
+            val fixTime = System.currentTimeMillis()
             val bearing = LocationHelper.effectiveBearing(loc)
             val suggestionResult = api.suggestFromGps(loc.latitude, loc.longitude, bearing)
             suggestionResult.fold(
@@ -470,7 +773,9 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
                             isFetchingGps = false,
                             gpsSuggestion = suggestion,
                             currentLat = loc.latitude,
-                            currentLon = loc.longitude
+                            currentLon = loc.longitude,
+                            gpsAccuracyFeet = accFeet,
+                            gpsUpdatedAtMillis = fixTime
                         )
                     }
                 },
@@ -480,6 +785,8 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
                             isFetchingGps = false,
                             currentLat = loc.latitude,
                             currentLon = loc.longitude,
+                            gpsAccuracyFeet = accFeet,
+                            gpsUpdatedAtMillis = fixTime,
                             gpsError = err.message ?: "TDOT Milepost lookup failed"
                         )
                     }
@@ -674,13 +981,22 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
     fun refreshSmartWayEvents() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingSmartWay = true) }
-            val smartWayResult = api.fetchSmartWayEvents(maxRecords = 250)
-            val wazeResult = api.fetchWazeAlerts(maxRecords = 250)
+            val (smartWayResult, wazeResult) = coroutineScope {
+                val smartWayDeferred = async { api.fetchSmartWayEvents(maxRecords = 250) }
+                val wazeDeferred = async { api.fetchWazeAlerts(maxRecords = 250) }
+                smartWayDeferred.await() to wazeDeferred.await()
+            }
+            val now = System.currentTimeMillis()
             _uiState.update { state ->
                 val events = smartWayResult.getOrElse { state.smartWayEvents }
                 val waze = wazeResult.getOrElse { state.wazeAlerts }
+                val swTime = if (smartWayResult.isSuccess) now else state.smartWayLastSuccessMillis
+                val wzTime = if (wazeResult.isSuccess) now else state.wazeLastSuccessMillis
+                val swErr = smartWayResult.exceptionOrNull()?.message
+                val wzErr = wazeResult.exceptionOrNull()?.message
                 val status = when {
-                    smartWayResult.isFailure -> "SmartWay offline: ${smartWayResult.exceptionOrNull()?.message}"
+                    smartWayResult.isFailure && wazeResult.isFailure -> "SmartWay & Waze offline"
+                    smartWayResult.isFailure -> "SmartWay offline • ${waze.size} Waze"
                     wazeResult.isFailure -> "${events.size} SmartWay • Waze offline"
                     else -> "${events.size} SmartWay • ${waze.size} Waze"
                 }
@@ -688,7 +1004,11 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
                     isLoadingSmartWay = false,
                     smartWayEvents = events,
                     wazeAlerts = waze,
-                    smartWayStatus = status
+                    smartWayStatus = status,
+                    smartWayLastSuccessMillis = swTime,
+                    wazeLastSuccessMillis = wzTime,
+                    smartWayLastError = swErr,
+                    wazeLastError = wzErr
                 )
             }
         }
@@ -748,12 +1068,64 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
             val savedId = if (state.editingLogId == null) dao.insert(entity) else {
                 dao.update(entity); state.editingLogId
             }
+            var statusNote = "Stop saved to log (#$savedId)"
+            if (isTaggedAbandoned(entity)) {
+                val existingForStop = taggedDao.getByStopLogId(savedId)
+                if (existingForStop != null) {
+                    taggedDao.update(
+                        existingForStop.copy(
+                            route = entity.route,
+                            direction = entity.direction,
+                            mileMarker = entity.mileMarker,
+                            vehicleColor = entity.vehicleColor,
+                            vehicleMake = entity.vehicleMake,
+                            vehicleModel = entity.vehicleModel,
+                            plateState = entity.plateState,
+                            plateNumber = entity.plateNumber,
+                            latitude = lat,
+                            longitude = lon
+                        )
+                    )
+                    statusNote = "Stop #$savedId updated & tagged record synced"
+                } else {
+                    val dup = if (entity.plateNumber.isNotBlank()) {
+                        taggedDao.findActiveByPlateNumber(entity.plateNumber)
+                    } else null
+                    taggedDao.insert(
+                        TaggedVehicleEntity(
+                            stopLogId = savedId,
+                            taggedAtMillis = entity.createdAtMillis,
+                            status = TaggedVehicleEntity.STATUS_TAGGED,
+                            route = entity.route,
+                            direction = entity.direction,
+                            mileMarker = entity.mileMarker,
+                            vehicleColor = entity.vehicleColor,
+                            vehicleMake = entity.vehicleMake,
+                            vehicleModel = entity.vehicleModel,
+                            plateState = entity.plateState,
+                            plateNumber = entity.plateNumber,
+                            latitude = lat,
+                            longitude = lon
+                        )
+                    )
+                    statusNote = if (dup != null) {
+                        "Stop #$savedId saved & tagged (duplicate plate ${entity.plateNumber} already active!)"
+                    } else {
+                        "Stop #$savedId saved & added to Tagged Vehicles (48h clock started)"
+                    }
+                }
+            }
+            if (state.editingLogId == null) {
+                runCatching { draftDao.clear() }
+                com.tdot.incidentassist.widget.WidgetIntents.refreshAllWidgets(getApplication())
+            }
             _uiState.update {
                 it.copy(
                     editingLogId = savedId,
                     currentLat = lat,
                     currentLon = lon,
-                    statusMessage = "Stop saved to log (#$savedId)"
+                    draftLastSavedMillis = null,
+                    statusMessage = statusNote
                 )
             }
         }
@@ -761,6 +1133,10 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
 
     fun startNewStop() {
         timerJob?.cancel()
+        viewModelScope.launch {
+            runCatching { draftDao.clear() }
+            com.tdot.incidentassist.widget.WidgetIntents.refreshAllWidgets(getApplication())
+        }
         val prev = _uiState.value
         _uiState.value = IncidentUiState(
             route = prev.route,
@@ -774,6 +1150,10 @@ class IncidentViewModel(application: Application) : AndroidViewModel(application
             smartWayEvents = prev.smartWayEvents,
             wazeAlerts = prev.wazeAlerts,
             smartWayStatus = prev.smartWayStatus,
+            smartWayLastSuccessMillis = prev.smartWayLastSuccessMillis,
+            wazeLastSuccessMillis = prev.wazeLastSuccessMillis,
+            smartWayLastError = prev.smartWayLastError,
+            wazeLastError = prev.wazeLastError,
             showSmartWayLayer = prev.showSmartWayLayer,
             showWazeLayer = prev.showWazeLayer,
             statusMessage = "Ready for new stop"

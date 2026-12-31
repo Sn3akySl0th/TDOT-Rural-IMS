@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import kotlin.math.max
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -192,6 +193,55 @@ fun Stage1ArrivalScreen(
             }
         }
 
+        // Quick Assist one-tap shortcuts
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "QUICK ASSIST",
+                color = TdotTextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val quickPresets = listOf(
+                    Triple("Flat tire", emptySet(), "Changed tire"),
+                    Triple("Out of fuel", emptySet(), "Provided fuel (gas / diesel)"),
+                    Triple("Jump start", emptySet(), "Jump start"),
+                    Triple("Debris in roadway", emptySet(), "Removed debris"),
+                    Triple("Disabled vehicle", setOf("Tow"), null),
+                    Triple("Crash", setOf("THP", "EMS"), null)
+                )
+                quickPresets.forEach { (label, services, work) ->
+                    val isSelected = state.sceneType == label
+                    Surface(
+                        onClick = {
+                            vm.applyQuickAssist(
+                                sceneLabel = label,
+                                defaultServices = services,
+                                defaultWorkDone = work
+                            )
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) TdotAmber.copy(alpha = 0.22f) else TdotCard,
+                        border = BorderStroke(1.dp, if (isSelected) TdotAmber else TdotBorder)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) TdotAmber else TdotText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Critical TDOT tag rule banner
         Surface(
             color = TdotRed.copy(alpha = 0.16f),
@@ -311,6 +361,29 @@ fun Stage1ArrivalScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     )
+                    state.gpsConfidenceLabel?.let { conf ->
+                        val accFt = state.gpsAccuracyFeet?.toInt()
+                        val badgeColor = when (conf) {
+                            "HIGH" -> TdotGreen
+                            "MEDIUM" -> TdotAmber
+                            else -> TdotRed
+                        }
+                        Surface(
+                            color = badgeColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, badgeColor),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            val accText = if (accFt != null) "±$accFt ft" else "unknown"
+                            val warnSuffix = if (conf == "LOW") " — verify location!" else ""
+                            Text(
+                                text = "GPS $conf ($accText)$warnSuffix",
+                                color = badgeColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     Text(s.note, color = TdotTextMuted, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(

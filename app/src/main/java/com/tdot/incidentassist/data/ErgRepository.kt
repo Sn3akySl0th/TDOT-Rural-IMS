@@ -36,6 +36,23 @@ object ErgRepository {
     const val PDF_ASSET_NAME = "erg2024.pdf"
     private const val INDEX_ASSET_NAME = "erg2024_index.json"
 
+    const val TABLE_2_PAGE_INDEX = 335 // Printed p. 334 intro (data pp. 335-339 = indices 336-340)
+    const val TABLE_3_INTRO_PAGE_INDEX = 341 // Printed p. 340 intro
+    const val TABLE_3_START_PAGE_INDEX = 342 // Printed p. 341 (UN1005 & UN1017)
+
+    // Exact 0-based PDF page indices for Table 3 (Large Spills for Six Common TIH Gases)
+    private val table3PagesById: Map<String, Int> = mapOf(
+        "1005" to 342, // Ammonia, anhydrous (Printed p. 341)
+        "1017" to 342, // Chlorine (Printed p. 341)
+        "1040" to 343, // Ethylene oxide (Printed p. 342)
+        "1050" to 343, // Hydrogen chloride, anhydrous (Printed p. 342)
+        "2186" to 343, // Hydrogen chloride, refrigerated liquid (Printed p. 342)
+        "1052" to 344, // Hydrogen fluoride, anhydrous (Printed p. 343)
+        "1079" to 344  // Sulfur dioxide (Printed p. 343)
+    )
+
+    fun table3PageIndexFor(id: String): Int = table3PagesById[id.trim()] ?: -1
+
     // Exact 0-based page indices verified against ERG2024-Eng-Web-a.pdf (printed page + 1)
     val quickCharts: List<ErgQuickChart> = listOf(
         ErgQuickChart("How to Use", "Flowchart & guide selection", 2),
@@ -44,7 +61,9 @@ object ErgRepository {
         ErgQuickChart("Road Trailer Chart", "Highway cargo tank IDs", 14),
         ErgQuickChart("General First Aid", "Initial exposure care", 151),
         ErgQuickChart("Table 1 Intro", "Isolation & downwind zones", 289),
-        ErgQuickChart("Table 2 (Water)", "Water-reactive toxic gases", 335),
+        ErgQuickChart("Table 2 (Water)", "Water-reactive toxic gases", TABLE_2_PAGE_INDEX),
+        ErgQuickChart("Table 3 (Large Spills)", "6 common TIH gases (incl. Chlorine)", TABLE_3_START_PAGE_INDEX),
+        ErgQuickChart("Table 3 Intro", "Container sizes & wind scale", TABLE_3_INTRO_PAGE_INDEX),
         ErgQuickChart("EV / Lithium Fires", "Electric vehicle battery fires", 357),
         ErgQuickChart("BLEVE Safety", "Tank explosion precautions", 358),
         ErgQuickChart("Emergency #s", "24-hour response centers", 389)

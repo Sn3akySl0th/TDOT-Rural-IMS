@@ -33,17 +33,19 @@ private val HighContrastColorScheme = darkColorScheme(
     onSurface = TdotText,
     surfaceVariant = TdotNavyLight,
     onSurfaceVariant = TdotTextMuted,
+    inverseSurface = TdotAmber,
+    inverseOnSurface = Color(0xFF0B1120),
     error = TdotRed,
     onError = Color.White,
     outline = TdotBorder
 )
 
 private val FieldTypography = Typography(
-    titleLarge = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TdotText),
-    titleMedium = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TdotText),
-    titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TdotText),
-    bodyLarge = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, lineHeight = 23.sp, color = TdotText),
-    bodyMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 21.sp, color = TdotTextMuted),
+    titleLarge = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+    titleMedium = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+    titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 21.sp),
     labelLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold)
 )
 

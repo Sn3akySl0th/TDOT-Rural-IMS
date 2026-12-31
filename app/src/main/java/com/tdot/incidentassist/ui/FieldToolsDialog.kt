@@ -40,7 +40,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,7 +102,7 @@ fun FieldToolsDialog(onDismiss: () -> Unit) {
     var showStartShiftDialog by remember { mutableStateOf(false) }
     var showSwitchTruckDialog by remember { mutableStateOf(false) }
     var showScheduleDialog by remember { mutableStateOf(false) }
-    var showErgDialog by remember { mutableStateOf(false) }
+    var showErgDialog by rememberSaveable { mutableStateOf(false) }
     var showVersionInfo by remember { mutableStateOf(false) }
     val (installedVersion, installedCode) = remember(context) { readInstalledVersionLabel(context) }
 

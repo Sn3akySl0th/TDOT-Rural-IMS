@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,11 +73,15 @@ import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -208,8 +213,10 @@ fun PatrolDashboardScreen(
     var lastMmLookupLoc by remember { mutableStateOf<Location?>(null) }
     var weatherChecked by remember { mutableStateOf(false) }
     var showAlertsSheet by remember { mutableStateOf(false) }
-    var showFieldTools by remember { mutableStateOf(false) }
-    var showErgDialog by remember { mutableStateOf(false) }
+    var showFieldTools by rememberSaveable { mutableStateOf(false) }
+    var showErgDialog by rememberSaveable { mutableStateOf(false) }
+    val allTaggedVehicles by vm.taggedVehicles.collectAsState()
+    var dismissedTaggedIds by remember { mutableStateOf(setOf<Long>()) }
 
     if (showFieldTools) {
         FieldToolsDialog(onDismiss = { showFieldTools = false })
@@ -252,6 +259,9 @@ fun PatrolDashboardScreen(
                 lastMileageLoc = currentLoc
                 vm.setRegionAssignment(regionNum, shiftRoute)
                 shiftStartMillis = fieldStore.startShift(driverName, truckNumber, shiftRoute, mileage)
+                currentLoc?.let { loc ->
+                    fieldStore.saveShiftBaseLocation(loc.latitude, loc.longitude)
+                }
                 showStartShiftDialog = false
             },
             onDismiss = { showStartShiftDialog = false }
@@ -319,6 +329,9 @@ fun PatrolDashboardScreen(
 
                 // Accumulate shift mileage while on shift (filter GPS jitter <8m and spikes >2km)
                 if (fieldStore.getShiftStartMillis() != null) {
+                    if (fieldStore.getShiftBaseLat() == null || fieldStore.getShiftBaseLon() == null) {
+                        fieldStore.saveShiftBaseLocation(loc.latitude, loc.longitude)
+                    }
                     val prevMileLoc = lastMileageLoc
                     if (prevMileLoc != null) {
                         val deltaMeters = prevMileLoc.distanceTo(loc)
@@ -743,11 +756,14 @@ fun PatrolDashboardScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-            // Top bar: Status + controls
+            // Top bar: adaptive single-row toolbar that fits cleanly on narrow phones (360-374dp RedMagic)
+            // without wrapping "ERG" or clipping the Refresh button off-screen.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
                     color = if (state.isTimerRunning) TdotAmber.copy(alpha = 0.2f) else TdotGreen.copy(alpha = 0.18f),
@@ -758,54 +774,86 @@ fun PatrolDashboardScreen(
                         text = if (state.isTimerRunning) "ON SCENE" else "PATROLLING",
                         color = if (state.isTimerRunning) TdotAmber else TdotGreen,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(
-                        selected = followMe,
-                        onClick = { followMe = !followMe },
-                        label = { Text(if (followMe) "Follow" else "Free", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                        leadingIcon = { Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                    )
-                    IconButton(onClick = { voiceAlertsEnabled = !voiceAlertsEnabled }) {
-                        Icon(
-                            if (voiceAlertsEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                            contentDescription = "Toggle spoken incident alerts",
-                            tint = if (voiceAlertsEnabled) TdotAmber else TdotTextMuted
-                        )
-                    }
-                    IconButton(onClick = { dimMode = !dimMode }) {
-                        Icon(
-                            Icons.Default.Brightness4,
-                            contentDescription = "Toggle night dim mode",
-                            tint = if (dimMode) TdotAmber else TdotTextMuted
-                        )
-                    }
-                    IconButton(onClick = { showFieldTools = true }) {
-                        Icon(
-                            Icons.Default.Build,
-                            contentDescription = "Open Field Tools & Schedule",
-                            tint = TdotBlue
-                        )
-                    }
-                    Surface(
-                        onClick = { showErgDialog = true },
-                        color = Color(0xFFEA580C),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
+                Spacer(Modifier.width(2.dp))
+                FilterChip(
+                    selected = followMe,
+                    onClick = { followMe = !followMe },
+                    label = {
                         Text(
-                            text = "ERG",
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            if (followMe) "Follow" else "Free",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                    }
-                    IconButton(onClick = vm::refreshSmartWayEvents) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh alerts", tint = TdotAmber)
-                    }
+                    },
+                    leadingIcon = { Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    modifier = Modifier.height(34.dp)
+                )
+                IconButton(
+                    onClick = { voiceAlertsEnabled = !voiceAlertsEnabled },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        if (voiceAlertsEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                        contentDescription = "Toggle spoken incident alerts",
+                        tint = if (voiceAlertsEnabled) TdotAmber else TdotTextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { dimMode = !dimMode },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Brightness4,
+                        contentDescription = "Toggle night dim mode",
+                        tint = if (dimMode) TdotAmber else TdotTextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { showFieldTools = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Build,
+                        contentDescription = "Open Field Tools & Schedule",
+                        tint = TdotBlue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Surface(
+                    onClick = { showErgDialog = true },
+                    color = Color(0xFFEA580C),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "ERG",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                    )
+                }
+                IconButton(
+                    onClick = vm::refreshSmartWayEvents,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh alerts",
+                        tint = TdotAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -843,10 +891,25 @@ fun PatrolDashboardScreen(
                             driverName.takeIf { it.isNotBlank() },
                             shiftRoute.takeIf { it.isNotBlank() }
                         ).joinToString(" • ").ifBlank { "On shift" }
+                        val remainingMiles = (FieldToolsStore.MAX_SHIFT_MILES - gpsMilesDriven).coerceAtLeast(0.0)
+                        val baseLat = fieldStore.getShiftBaseLat()
+                        val baseLon = fieldStore.getShiftBaseLon()
+                        val estReturnMiles: Double? = if (baseLat != null && baseLon != null && currentLoc != null) {
+                            val res = FloatArray(1)
+                            android.location.Location.distanceBetween(
+                                currentLoc!!.latitude,
+                                currentLoc!!.longitude,
+                                baseLat,
+                                baseLon,
+                                res
+                            )
+                            (res[0] * METERS_TO_MILES * 1.22).takeIf { it >= 0.3 }
+                        } else null
+                        val usablePatrolMiles = estReturnMiles?.let { (remainingMiles - it).coerceAtLeast(0.0) }
                         val overMiles = gpsMilesDriven >= FieldToolsStore.MAX_SHIFT_MILES
-                        val nearMiles = gpsMilesDriven >= 200.0
+                        val nearMiles = gpsMilesDriven >= 200.0 || (usablePatrolMiles != null && usablePatrolMiles <= 15.0)
                         val mileColor = when {
-                            overMiles -> TdotRed
+                            overMiles || (usablePatrolMiles != null && usablePatrolMiles <= 5.0) -> TdotRed
                             nearMiles -> TdotAmber
                             else -> TdotTextMuted
                         }
@@ -860,13 +923,27 @@ fun PatrolDashboardScreen(
                             Text(
                                 text = buildString {
                                     startMileage?.let { append(String.format(Locale.US, "Start: %.0f • ", it)) }
-                                    append(String.format(Locale.US, "%.1f / 250 mi", gpsMilesDriven))
+                                    append(String.format(Locale.US, "%.1f / 250 mi (%.1f left)", gpsMilesDriven, remainingMiles))
                                     if (overMiles) append(" LIMIT!")
                                 },
                                 color = mileColor,
                                 fontSize = 11.sp,
                                 fontWeight = if (nearMiles) FontWeight.ExtraBold else FontWeight.SemiBold
                             )
+                            if (estReturnMiles != null && usablePatrolMiles != null) {
+                                val advice = when {
+                                    overMiles -> "Shift limit reached — return to base"
+                                    usablePatrolMiles <= 5.0 -> String.format(Locale.US, "Return ~%.1f mi — head back now", estReturnMiles)
+                                    usablePatrolMiles <= 15.0 -> String.format(Locale.US, "Return ~%.1f mi • %.1f mi patrol left", estReturnMiles, usablePatrolMiles)
+                                    else -> String.format(Locale.US, "Return ~%.1f mi • ~%.1f mi usable patrol", estReturnMiles, usablePatrolMiles)
+                                }
+                                Text(
+                                    text = advice,
+                                    color = if (usablePatrolMiles <= 15.0) mileColor else TdotBlue,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                         Spacer(Modifier.width(6.dp))
                         OutlinedButton(
@@ -890,6 +967,93 @@ fun PatrolDashboardScreen(
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text("End", color = TdotRed, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            // Proximity banner when driving within 0.5 miles of an active tagged vehicle
+            val nearbyTaggedPair = remember(currentLoc, allTaggedVehicles, dismissedTaggedIds) {
+                val loc = currentLoc ?: return@remember null
+                allTaggedVehicles
+                    .filter { it.isActive && it.id !in dismissedTaggedIds && it.latitude != null && it.longitude != null }
+                    .map { tv ->
+                        val res = FloatArray(1)
+                        Location.distanceBetween(loc.latitude, loc.longitude, tv.latitude!!, tv.longitude!!, res)
+                        tv to (res[0] * METERS_TO_MILES)
+                    }
+                    .filter { it.second <= 0.5 }
+                    .minByOrNull { it.second }
+            }
+            if (nearbyTaggedPair != null) {
+                val (nearTv, distMi) = nearbyTaggedPair
+                val nowNearMs = System.currentTimeMillis()
+                val nearOverdue = nearTv.status == com.tdot.incidentassist.data.TaggedVehicleEntity.STATUS_TAGGED &&
+                    (nowNearMs - nearTv.taggedAtMillis) >= 48L * 3_600_000L
+                val nearBorder = if (nearOverdue) TdotRed else TdotAmber
+                val vehDesc = listOf(nearTv.vehicleColor, nearTv.vehicleMake, nearTv.vehicleModel, nearTv.plateNumber)
+                    .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Abandoned vehicle" }
+                Surface(
+                    color = nearBorder.copy(alpha = 0.16f),
+                    border = BorderStroke(1.5.dp, nearBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "TAGGED AHEAD (%.2f mi) • %s MM %s", distMi, nearTv.route, nearTv.mileMarker.ifBlank { "?" }),
+                                color = nearBorder,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Dismiss",
+                                color = TdotTextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable { dismissedTaggedIds = dismissedTaggedIds + nearTv.id }
+                                    .padding(horizontal = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "$vehDesc • ${formatTaggedCountdown(nearTv, nowNearMs)}",
+                            color = TdotText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    vm.markTaggedStillPresent(nearTv)
+                                    dismissedTaggedIds = dismissedTaggedIds + nearTv.id
+                                },
+                                border = BorderStroke(1.dp, TdotAmber),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).height(36.dp)
+                            ) {
+                                Text("Still Here", color = TdotAmber, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = { vm.markTaggedRemoved(nearTv) },
+                                colors = ButtonDefaults.buttonColors(containerColor = TdotGreen, contentColor = Color(0xFF052E16)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).height(36.dp)
+                            ) {
+                                Text("Gone", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
