@@ -83,13 +83,17 @@ app/src/main/java/com/tdot/incidentassist/
    ```bash
    git clone https://github.com/Sn3akySl0th/TDOT-Rural-IMS.git
    ```
-3. **Open in Android Studio:** Let Gradle sync dependencies automatically.
+3. **Open in Android Studio:** Let Gradle sync dependencies automatically. (The app's offline assets, including `erg2024.pdf` and `erg2024_index.json`, are included in the repo.)
 4. **Build & Run:**
-   - Run from Android Studio, or build a debug APK from the command line:
-     ```bash
-     ./gradlew :app:assembleDebug
-     ```
-   - The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+   - Run directly from Android Studio on a connected device or emulator (`app` run configuration).
+   - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Moving to Another PC (Release Signing & Secrets)
+Git intentionally excludes local machine files and signing secrets via `.gitignore`. To build **signed Google Play releases (`.aab`)** on a new PC:
+1. Copy your **release keystore** (`.jks` / `.keystore`) and **`keystore.properties`** from your old PC (or password manager / encrypted backup) to the new PC — **never commit them to Git**.
+2. If recreating `keystore.properties`, copy `keystore.properties.example` to `keystore.properties` and fill in `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
+3. Note that local device/app data (Room stop logs, drafts, tagged vehicles, shift settings) lives on your Android phone, not in the repo.
+4. Build the Play bundle in Android Studio via **Build → Generate Signed Bundle / APK...** (or `:app:bundleRelease`).
 
 ---
 
@@ -101,3 +105,4 @@ app/src/main/java/com/tdot/incidentassist/
 - **Open-Meteo:** Current wind, gusts, temperature, daily H/L, and sunrise/sunset times
 - **OpenStreetMap Overpass API:** Posted speed limit lookups (returns unavailable when unmapped rather than guessing)
 - **Google Sheets (CSV export):** Read-only Region 1 schedule sync
+- **ERG 2024:** Bundled offline in `app/src/main/assets/erg2024.pdf` & `erg2024_index.json`
